@@ -199,6 +199,9 @@ non-active profile on disk.
 
 ## Phase 7 — Compatibility & validation
 
+- [x] Re-run six new standalone regression suites against the exact current
+  source subset (29 Git blob hashes verified).
+
 - [ ] Run clean Forge build, softBodySmokeTest and runClient; record actual
   results, screenshots and errors. Prior standalone passes are not
   evidence of a successful new Forge build.
@@ -210,6 +213,42 @@ non-active profile on disk.
   profile XL cases before enabling collision by default.
 - [ ] Armor fitting, head equipment, first-person, cape/elytra and other
   entities remain separate compatibility tasks after local third-person.
+
+### Current validation checkpoint
+
+At code commit `6a33663`, compiled 29 dependency-free Java source files
+with `javac --release 17` and executed all six new standalone regression
+entrypoints in one pass. Every compiled source matched its Git blob hash.
+
+| Suite | Result |
+| --- | --- |
+| CharacterStoreTest | PASS |
+| BodyMorphLayoutTest | PASS, 1,296 layout cases |
+| LocalSkinLibraryTest | PASS |
+| ChestGrowthCurveTest | PASS, 13,851 growth cases and UV arithmetic |
+| SelfCollisionTest | PASS, isolated contact and solver checks |
+| CharacterUiTest | PASS, 90 layout combinations and thumbnail/draft checks |
+
+A full checkout attempt failed: `fatal: unable to access ... Could not
+resolve host: github.com` (exit 128). No installed Gradle executable was
+available. The complete Gradle smoke suite, Forge compilation, Minecraft
+integration, visual checks and runtime profiling were therefore not run.
+No claim that the current mod builds or launches successfully.
+
+Next runtime gate on the development machine:
+
+1. `git pull`
+2. `gradlew.bat clean build`
+3. `gradlew.bat runClient`
+4. In F8, check profile create/preview/Apply/Revert/Close; height presets,
+   default/local skin and arm model, camera restoration, V3/V4, Anchored UV.
+5. Enable self-collision only after baseline checks; test idle, walk,
+   swing and XL geometry, capture logs and solver/FPS data.
+
+Unfinished implementation: multi-axis rotation and Outward Yaw; integrated
+V4 seam validation and visual tuning; complete collision friction, CCD,
+animation priority, other pairs and contact debug; optional HUD hiding;
+equipment and additional render paths. These remain open above.
 
 ## Delivery rules
 
