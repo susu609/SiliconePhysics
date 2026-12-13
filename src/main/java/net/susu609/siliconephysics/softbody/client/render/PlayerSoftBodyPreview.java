@@ -1,0 +1,130 @@
+package net.susu609.siliconephysics.softbody.client.render;
+
+import com.mojang.blaze3d.vertex.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import net.susu609.siliconephysics.softbody.client.adapter.VanillaModelAdapter;
+import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
+import net.susu609.siliconephysics.softbody.core.*;
+import net.susu609.siliconephysics.softbody.geometry.*;
+import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
+import java.util.*;
+import java.util.function.Function;
+
+/** Experimental local-player, third-person rendering only. */
+@Mod.EventBusSubscriber(modid="siliconephysics",value=Dist.CLIENT)
+public final class PlayerSoftBodyPreview {
+    private static final VanillaModelAdapter ADAPTER=new VanillaModelAdapter();
+    private static final SoftBodyManager MANAGER=new SoftBodyManager();
+    private static final MeshGenerator GENERATOR=new MeshGenerator();
+    private static final MeshDeformer DEFORMER=new MeshDeformer();
+    private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
+    private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
+    private record Surface(String part,Quad quad,double offset){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces){}
+    private static UUID current;
+    private static Object level;
+    private static Prepared active;
+    private static long frame,lastFrame=-1,lastTime;
+    private static Vec3 lastWorld,lastVelocity=Vec3.ZERO;
+    private static boolean failed;
+    @SubscribeEvent public static void renderTick(TickEvent.RenderTickEvent event){
+        if(event.phase==TickEvent.Phase.START){
+            frame++;
+            if(level!=Minecraft.getInstance().level){
+                MANAGER.clear();CACHE.clear();level=Minecraft.getInstance().level;current=null;active=null;lastWorld=null;lastFrame=-1;failed=false;
+            }
+        }
+    }
+    private static Map<String,ModelPart> body(PlayerModel<?> m){
+        Map<String,ModelPart> parts=new LinkedHashMap<>();
+        parts.put("head",m.head);parts.put("body",m.body);parts.put("leftArm",m.leftArm);parts.put("rightArm",m.rightArm);
+        parts.put("leftLeg",m.leftLeg);parts.put("rightLeg",m.rightLeg);return parts;
+    }
+    private static Map<String,ModelPart> outer(PlayerModel<?> m){
+        return Map.of("hat",m.hat,"jacket",m.jacket,"leftSleeve",m.leftSleeve,"rightSleeve",m.rightSleeve,"leftPants",m.leftPants,"rightPants",m.rightPants);
+    }
+    private static Prepared prepare(PlayerModel<?> model){
+        var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
+        var generated=new LatticeGenerator().generate(base.geometry(),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT);
+        Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
+        List<Surface> surfaces=new ArrayList<>();
+        for(var c:base.geometry().cubes()){
+            if(!generated.grids().containsKey(c.id()))continue;
+            if(boxes.put(c.part(),c)!=null)throw new IllegalArgumentException("preview supports one cube per part");
+            addFaces(surfaces,c.part(),c,base.faces().get(c.id()),generated.grids().get(c.id()),0);
+        }
+        for(var c:overlay.geometry().cubes()){
+            var b=boxes.get(OVERLAYS.get(c.part()));if(b==null)continue;
+            double offset=Math.max(0,(c.size().x()-b.size().x())/2);
+            addFaces(surfaces,c.part(),c,overlay.faces().get(c.id()),generated.grids().get(b.id()),offset);
+        }
+        return new Prepared(generated.template(),List.copyOf(surfaces));
+    }
+    private static void addFaces(List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
+        for(var q:faces){
+            Vec3 size=c.size(),a=q.get(0).coordinate(),b=q.get(1).coordinate(),d=q.get(3).coordinate();
+            int nx=Math.max(1,(int)Math.ceil(scaledLength(b.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
+            int ny=Math.max(1,(int)Math.ceil(scaledLength(d.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
+            for(Quad quad:GENERATOR.subdivide(grid,q.get(0),q.get(1),q.get(2),q.get(3),nx,ny))out.add(new Surface(part,quad,offset));
+        }
+    }
+    private static double scaledLength(Vec3 v,Vec3 size){return new Vec3(v.x()*size.x(),v.y()*size.y(),v.z()*size.z()).length();}
+    public static boolean render(AbstractClientPlayer player,PlayerModel<?> model,float partialTick,PoseStack stack,
+                                 VertexConsumer consumer,int light,int overlay,float r,float g,float b,float a){
+        Minecraft mc=Minecraft.getInstance();
+        if(failed||!Boolean.getBoolean("siliconephysics.playerPreview")||player!=mc.player||player.isSpectator()||model.young)return false;
+        List<MeshDeformer.SurfaceVertex[]> output=new ArrayList<>();
+        try {
+            Prepared prepared=CACHE.computeIfAbsent(model,PlayerSoftBodyPreview::prepare);
+            Map<String,ModelPart> parts=body(model);parts.putAll(outer(model));
+            Map<String,Matrix4f> transforms=ADAPTER.transforms(body(model));
+            Function<SoftBodyTemplate.Node,Vec3> pose=n->VanillaModelAdapter.transform(transforms.get(n.part()),n.local());
+            var pos=player.getPosition(partialTick);Vec3 world=new Vec3(pos.x,pos.y,pos.z);
+            long now=System.nanoTime();
+            if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>3){
+                MANAGER.clear();current=player.getUUID();active=prepared;
+                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;lastVelocity=Vec3.ZERO;lastTime=now;lastFrame=-1;
+            }
+            if(frame!=lastFrame){
+                double dt=Math.min(.1,Math.max(0,(now-lastTime)*1e-9));
+                var motion=player.getDeltaMovement();Vec3 velocity=new Vec3(motion.x*20,motion.y*20,motion.z*20);
+                Vec3 dv=velocity.sub(lastVelocity).mul(1/Math.max(dt,1.0/120));
+                // Model-space inertial approximation; a world-aligned frame is future work.
+                double yaw=Math.toRadians(player.yBodyRot),cos=Math.cos(yaw),sin=Math.sin(yaw);
+                Vec3 force=new Vec3(dv.x()*cos+dv.z()*sin,dv.y(),dv.x()*sin-dv.z()*cos);
+                double length=force.length();if(length>40)force=force.mul(40/length);
+                if(!mc.isPaused())MANAGER.advance(current,dt,pose,force,List.of());
+                lastWorld=world;lastVelocity=velocity;lastTime=now;lastFrame=frame;
+            }
+            var state=MANAGER.state(current).orElseThrow();
+            for(Surface surface:prepared.surfaces()){
+                ModelPart part=parts.get(surface.part());if(part==null||!part.visible||part.skipDraw)continue;
+                var vertices=DEFORMER.deform(surface.quad(),state.body(),state.clock().alpha());
+                for(int i=0;i<vertices.length;i++){
+                    var v=vertices[i];vertices[i]=new MeshDeformer.SurfaceVertex(v.position().add(v.normal().mul(surface.offset())),v.u(),v.v(),v.normal());
+                }
+                output.add(vertices);
+            }
+        } catch(RuntimeException ex){
+            failed=true;com.mojang.logging.LogUtils.getLogger().error("SiliconePhysics preview disabled; falling back to vanilla",ex);return false;
+        }
+        PoseStack.Pose matrix=stack.last();
+        for(var quad:output)for(var v:quad){
+            Vec3 point=v.position(),n=v.normal();
+            Vector3f normal=matrix.normal().transform(new Vector3f((float)n.x(),(float)n.y(),(float)n.z()));
+            if(normal.lengthSquared()>1e-12f)normal.normalize();
+            consumer.vertex(matrix.pose(),(float)point.x(),(float)point.y(),(float)point.z()).color(r,g,b,a)
+                .uv((float)v.u(),(float)v.v()).overlayCoords(overlay).uv2(light).normal(normal.x,normal.y,normal.z).endVertex();
+        }
+        return true;
+    }
+}
