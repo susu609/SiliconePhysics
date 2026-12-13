@@ -17,6 +17,7 @@ import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import net.susu609.siliconephysics.softbody.client.adapter.VanillaModelAdapter;
+import net.susu609.siliconephysics.softbody.client.attachment.*;
 import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
@@ -36,7 +37,7 @@ public final class PlayerSoftBodyPreview {
     private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
     private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
     private record Surface(String part,Quad quad,double offset,boolean chest){}
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<Integer> chestNodes){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<Integer> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
@@ -124,9 +125,14 @@ public final class PlayerSoftBodyPreview {
                 addFaces(config,surfaces,garment.part(),box.cube(),box.faces(overlay.faces().get(garment.id())),own,offset,true);
             }
         }
+        Map<AttachmentPoint,AttachmentBinding> attachments=new EnumMap<>(AttachmentPoint.class);
+        for(var point:AttachmentPoint.values()){
+            var cube=boxes.get(point.part);
+            if(cube!=null)attachments.put(point,AttachmentBinding.hand(cube,generated.grids().get(cube.id())));
+        }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes));
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments));
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -152,6 +158,7 @@ public final class PlayerSoftBodyPreview {
         }
         if(failed||!config.on(Option.ENABLED)||!config.on(Option.PLAYER)||player.isSpectator()||model.young){metrics=null;return false;}
         List<MeshDeformer.SurfaceVertex[]> output=new ArrayList<>();
+        Map<AttachmentPoint,AttachmentTransform> attachments=Map.of();
         try {
             Prepared prepared=CACHE.computeIfAbsent(model,m->prepare(m,config));
             Map<String,ModelPart> parts=body(model);parts.putAll(outer(model));
@@ -185,6 +192,7 @@ public final class PlayerSoftBodyPreview {
                 lastWorld=world;lastTime=now;lastFrame=frame;
             }
             var state=MANAGER.state(current).orElseThrow();
+            if(config.on(Option.HELD_ITEMS))attachments=AttachmentResolver.resolve(prepared.attachments(),state.body(),state.clock().alpha(),pose);
             boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
             for(Surface surface:prepared.surfaces()){
                 if(surface.chest()&&chestCovered&&config.on(Option.HIDE_ARMOR))continue;
@@ -211,6 +219,7 @@ public final class PlayerSoftBodyPreview {
             var state=MANAGER.state(current).orElseThrow();
             SoftBodyDebugLines.render(config,state.body(),state.clock().alpha(),stack,buffers,output);
         }
+        AttachmentRenderContext.publish(player,model,attachments);
         return true;
     }
 }
