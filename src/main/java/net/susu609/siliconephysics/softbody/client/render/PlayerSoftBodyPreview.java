@@ -20,6 +20,7 @@ import net.susu609.siliconephysics.softbody.client.adapter.VanillaModelAdapter;
 import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
+import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
 import net.susu609.siliconephysics.softbody.geometry.*;
 import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
 import java.util.*;
@@ -35,12 +36,13 @@ public final class PlayerSoftBodyPreview {
     private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
     private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
     private record Surface(String part,Quad quad,double offset,boolean chest){}
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<Integer> chestNodes){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
     private static long frame,lastFrame=-1,lastTime;
-    private static Vec3 lastWorld,lastVelocity=Vec3.ZERO;
+    private static Vec3 lastWorld;
+    private static final MotionSampler MOTION=new MotionSampler();
     private static boolean failed;
     private static long revision=-1;
     private static double solverMillis;
@@ -64,14 +66,24 @@ public final class PlayerSoftBodyPreview {
     private static Map<String,ModelPart> outer(PlayerModel<?> m){
         return Map.of("hat",m.hat,"jacket",m.jacket,"leftSleeve",m.leftSleeve,"rightSleeve",m.rightSleeve,"leftPants",m.leftPants,"rightPants",m.rightPants);
     }
+    private static Matrix4f bindTransform(ModelPart part){
+        var pose=part.getInitialPose();
+        return new Matrix4f().translation(pose.x/16f,pose.y/16f,pose.z/16f)
+            .rotateZYX(pose.zRot,pose.yRot,pose.xRot);
+    }
     private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config){
         var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
         List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
         var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
         List<BreastModelBox> chest=config.on(Option.CHEST)&&torso!=null
             ?BreastModelBox.fit(torso,config.front(),config.profile()):List.of();
-        for(var box:chest)solids.add(box.cube());
-        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings());
+        Map<String,LatticeGenerator.Region> regions=new HashMap<>();
+        for(var box:chest){
+            solids.add(box.cube());
+            regions.put(box.cube().id(),new LatticeGenerator.Region(config.chestMaterial(),3));
+        }
+        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings(),regions);
+        List<Integer> chestNodes=new ArrayList<>();
         List<Constraint> constraints=new ArrayList<>(generated.template().constraints());
         Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
         List<Surface> surfaces=new ArrayList<>();
@@ -79,6 +91,20 @@ public final class PlayerSoftBodyPreview {
             if(!generated.grids().containsKey(c.id()))continue;
             if(boxes.put(c.part(),c)!=null)throw new IllegalArgumentException("preview supports one cube per part");
             addFaces(config,surfaces,c.part(),c,base.faces().get(c.id()),generated.grids().get(c.id()),0);
+        }
+        // Explicit humanoid topology, geometric attachment patches derived from the baked bind pose.
+        if(torso!=null){
+            var parentGrid=generated.grids().get(torso.id());
+            Matrix4f inverseBody=bindTransform(model.body).invert();
+            for(var entry:body(model).entrySet()){
+                if(entry.getKey().equals("body"))continue;
+                var child=boxes.get(entry.getKey());
+                if(child==null)continue;
+                Matrix4f childToBody=new Matrix4f(inverseBody).mul(bindTransform(entry.getValue()));
+                constraints.addAll(JointSurfaceBuilder.connect(child,generated.grids().get(child.id()),
+                    torso,parentGrid,Vec3.ZERO,point->VanillaModelAdapter.transform(childToBody,point),
+                    config.get(Option.JOINT)*1e-9));
+            }
         }
         for(var c:overlay.geometry().cubes()){
             var b=boxes.get(OVERLAYS.get(c.part()));if(b==null)continue;
@@ -88,6 +114,7 @@ public final class PlayerSoftBodyPreview {
         for(var box:chest){
             var own=generated.grids().get(box.cube().id());
             var parent=generated.grids().get(torso.id());
+            for(int i=0;i<own.nx()*own.ny()*own.nz();i++)chestNodes.add(own.start()+i);
             constraints.addAll(box.attachments(own,parent,config.get(Option.ATTACHMENT)*1e-9));
             addFaces(config,surfaces,torso.part(),box.cube(),box.faces(base.faces().get(torso.id())),own,0,true);
             // The garment reuses the same physics lattice; it never adds duplicate mass.
@@ -99,7 +126,7 @@ public final class PlayerSoftBodyPreview {
         }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces));
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes));
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -134,22 +161,28 @@ public final class PlayerSoftBodyPreview {
             long now=System.nanoTime();
             if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>config.settings().resetDistance()){
                 MANAGER.clear();current=player.getUUID();active=prepared;
-                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;lastVelocity=Vec3.ZERO;lastTime=now;lastFrame=-1;
+                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();lastTime=now;lastFrame=-1;
             }
             if(frame!=lastFrame){
                 double dt=Math.min(.1,Math.max(0,(now-lastTime)*1e-9));
-                var motion=player.getDeltaMovement();Vec3 velocity=new Vec3(motion.x*20,motion.y*20,motion.z*20);
-                Vec3 dv=velocity.sub(lastVelocity).mul(1/Math.max(dt,1.0/120));
-                // Model-space inertial approximation; a world-aligned frame is future work.
-                double yaw=Math.toRadians(player.yBodyRot),cos=Math.cos(yaw),sin=Math.sin(yaw);
-                Vec3 force=new Vec3(dv.x()*cos+dv.z()*sin,dv.y(),dv.x()*sin-dv.z()*cos);
-                double length=force.length();if(length>40)force=force.mul(40/length);
-                force=force.mul(config.get(Option.MOTION)/100.0).add(new Vec3(0,9.81*config.get(Option.GRAVITY)/100.0,0));
+                var motion=player.getDeltaMovement();
+                Vec3 velocity=new Vec3(motion.x*20,motion.y*20,motion.z*20);
+                double master=config.get(Option.MOTION)/100.0;
+                Vec3 inertia=MOTION.inertia(player.tickCount,velocity,player.yBodyRot).mul(master);
+                Vec3 gait=MotionSampler.gait(player.walkAnimation.position(partialTick),
+                    player.walkAnimation.speed(partialTick),player.onGround()).mul(master*config.get(Option.WALK)/100.0);
+                Vec3 extra=inertia.mul(config.get(Option.CHEST_MOTION)/100.0-1).add(gait);
+                Vec3 chestAcceleration=MotionSampler.clamp(inertia.add(extra),60).sub(inertia);
+                Vec3 force=inertia.add(new Vec3(0,9.81*config.get(Option.GRAVITY)/100.0,0));
+                var simulation=MANAGER.state(current).orElseThrow();
+                simulation.forces().clear();
+                for(int id:prepared.chestNodes())
+                    simulation.forces().add(id,chestAcceleration.mul(prepared.template().nodes().get(id).mass()));
                 long start=System.nanoTime();
                 if(!mc.isPaused())MANAGER.advance(current,dt,pose,force,List.of());
                 solverMillis=(System.nanoTime()-start)*1e-6;
                 if(config.on(Option.METRICS))metrics=DEBUG.metrics(MANAGER.state(current).orElseThrow().body());else metrics=null;
-                lastWorld=world;lastVelocity=velocity;lastTime=now;lastFrame=frame;
+                lastWorld=world;lastTime=now;lastFrame=frame;
             }
             var state=MANAGER.state(current).orElseThrow();
             boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
