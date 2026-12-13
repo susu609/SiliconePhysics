@@ -1,0 +1,77 @@
+plugins {
+    id 'eclipse'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.143'
+}
+
+version = '0.1.0'
+group = 'net.susu609.siliconephysics'
+base.archivesName = "siliconephysics"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+legacyForge {
+    version = "1.20.1-47.4.28"
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+        }
+
+        data {
+            data()
+            programArguments.addAll('--mod', 'siliconephysics', '--all',
+                    '--output', file('src/generated/resources').absolutePath,
+                    '--existing', file('src/main/resources').absolutePath)
+        }
+
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'forge.enabledGameTestNamespaces', 'siliconephysics'
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        siliconephysics {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+// Resource do runData sinh ra được đóng vào jar cùng resource thường.
+sourceSets.main.resources.srcDir 'src/generated/resources'
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+}
+
+mixin {
+    if (file("src/main/resources/siliconephysics.mixins.json").exists()) {
+        add sourceSets.main, "siliconephysics.refmap.json"
+        config "siliconephysics.mixins.json"
+    }
+}
+
+dependencies {
+    compileOnly(annotationProcessor("io.github.llamalad7:mixinextras-common:0.5.0"))
+    implementation(jarJar("io.github.llamalad7:mixinextras-forge:0.5.0"))
+
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+jar {
+    if (file("src/main/resources/siliconephysics.mixins.json").exists()) {
+        manifest.attributes([
+                "MixinConfigs": "siliconephysics.mixins.json"
+        ])
+    }
+}
+
+
