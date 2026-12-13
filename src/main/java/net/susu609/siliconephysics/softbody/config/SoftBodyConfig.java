@@ -11,6 +11,7 @@ public final class SoftBodyConfig {
         ENABLED(Tab.GENERAL,"Enable physics",1), PLAYER(Tab.GENERAL,"Player soft-body",1),
         CHEST(Tab.GENERAL,"BreastModelBox",1), SKIN(Tab.GENERAL,"Skin overlay",1),
         HIDE_ARMOR(Tab.GENERAL,"Hide chest with armor",1),
+        HELD_ITEMS(Tab.GENERAL,"Follow held items",1),
         DENSITY(Tab.MATERIAL,"Density","kg/m3",500,2000,50,1100),
         STRETCH(Tab.MATERIAL,"Stretch compliance","x1e-6",0,100,1,10),
         VOLUME(Tab.MATERIAL,"Volume compliance","x1e-9",0,100,1,10),
