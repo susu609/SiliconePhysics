@@ -1,8 +1,9 @@
 # Architecture and status
 
-The first implementation is a standalone XPBD foundation, not yet an in-game effect.
-Units: blocks, seconds, mass proportional to physical volume. Material values are game-tuning estimates.
-Each solid cube receives a budgeted volumetric lattice, tetrahedra, unique stretch edges and soft pose targets. The renderer-neutral mesh preserves interpolated UVs and reconstructs face normals.
-Explicit joint pairs avoid welding adjacent independent limbs. Duplicate/flat geometry is classified, but overlapping solid union and overlay binding are not implemented.
-Remaining: Minecraft adapter and render hook, model layer extraction, interpolated pose samples, world collision generation, lifecycle hooks, joint inference, visual test and profiling.
-No gameplay or hitbox changes. No build result is claimed.
+Core: block-unit adaptive lattice, tetrahedral volume constraints, XPBD stretch and soft pose constraints, mass distribution, bounded timestep, per-entity state, trilinear mesh binding and face normals. Material values are game estimates, not calibrated silicone parameters.
+
+The experimental vanilla adapter captures cuboid vertices and UVs through Cube.compile, and uses ModelPart.visit for transforms. The local-player preview replaces only the main third-person model pass, with basic skin overlay displacement. It simulates in model space with approximate inertial forcing, not the planned world-aligned frame. The preview is opt-in outside development.
+
+Limitations: geometry classification only detects flat and exact duplicate cubes; no volumetric union, semantic general overlay classification, automatic joint inference, integrated world or self-collision, armor/item deformation, first person or other entity adapters. Explicit joint generation and plane collision are available in core but not yet wired into the preview. No dynamic LOD or shader integration.
+
+Test harness: softBodySmokeTest. No Forge build, smoke test execution or Minecraft run has been verified. Validate the Mixin target and UV winding in game before expanding coverage.
