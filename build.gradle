@@ -91,3 +91,9 @@ tasks.named('test', Test) {
     dependsOn tasks.named('softBodySmokeTest')
     failOnNoDiscoveredTests = false
 }
+
+tasks.register('chestGeometryPreview', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.susu609.siliconephysics.ChestGeometryPreview'
+}

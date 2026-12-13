@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Forge integration and Phase 3 visual approval remain pending.
+Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Phase 3 offline SVG preview implemented; visual approval and Forge integration remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -64,10 +64,36 @@ anchor continuous when Inner is absent or first appears.
 
 ## Phase 3 — Geometry Preview
 
-- [ ] Generate front, side and perspective views from the same Java geometry, not separate schematic formulas.
-- [ ] Show Inner, Outer, pivot, seam, overlap and lattice samples with debug toggles.
-- [ ] Review Small (50%), Normal (100%), Large (180%) and XL (250–300%) silhouettes.
+- [x] Generate front, side and orthographic three-quarter views from the same Java geometry, not separate schematic formulas.
+- [x] Show Inner, Outer, pivot, seam, exact intersection prism projection and lattice samples with CLI debug toggles.
+- [x] Export and inspect Small (50%), Normal (100%), Large (180%) and XL (250–300%) silhouettes.
+- [ ] Review Outer penetration into torso and the seam silhouette with the user.
 - [ ] Obtain visual approval of the shape before proceeding to overlap physics.
+
+### Offline preview usage
+
+Run `./gradlew chestGeometryPreview` (Windows: `gradlew.bat chestGeometryPreview`).
+Default output: `build/reports/chest-preview.svg`. Open the SVG in a browser.
+
+Custom examples:
+
+    ./gradlew chestGeometryPreview --args="--size 180,300 --debug --output build/reports/chest-debug.svg"
+    ./gradlew chestGeometryPreview --args="--size 300 --inner-tilt 57.5 --outer-tilt 45 --overlap 0.25"
+
+Options: --size (comma-separated percentages), --threshold, --inner-tilt,
+--outer-tilt, --overlap (fraction), --inner-gap, --outer-gap (model pixels),
+--width, --height, --depth, --top (torso ratios), --positive-z, --output.
+Debug switches: --pivot, --seam, --overlap-region, --nodes, --wireframe,
+or --debug for all. The fixed reference torso is 8 x 12 x 4 model pixels.
+Lattice points are illustrative 2x2x2 / 3x3x3 samples from actual cuboids,
+not the runtime solver lattice. Face painter sorting is approximate; no
+surface clipping, UV or physics is activated. The current shape still shows
+torso penetration at large sizes, which requires visual review.
+
+Validation: compiled the dependency-free geometry and preview with
+javac --release 17; reran 5,940 geometry cases and exported the five default
+sizes, a debug sheet, and positive-Z cases including 0%, 1% and the threshold.
+Gradle/Forge build and runClient were not executed.
 
 ## Phase 4 — Overlap Physics
 

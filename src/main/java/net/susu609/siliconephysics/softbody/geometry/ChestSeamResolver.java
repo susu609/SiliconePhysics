@@ -23,16 +23,31 @@ public final class ChestSeamResolver {
         if(a.volume()<=0||b.volume()<=0)return 0;
         double width=Math.min(a.max().x(),b.max().x())-Math.max(a.min().x(),b.min().x());
         if(width<=0)return 0;
-        List<Vec3> p=List.of(a.inversePoint(b.point(0,0,0)),a.inversePoint(b.point(0,1,0)),
-            a.inversePoint(b.point(0,1,1)),a.inversePoint(b.point(0,0,1)));
-        for(int axis=1;axis<=2;axis++){
-            p=clip(p,axis,0,true);p=clip(p,axis,1,false);
-        }
+        List<Vec3> p=intersectionSection(a,b);
         double area=0;
         for(int i=0;i<p.size();i++){
             Vec3 u=p.get(i),v=p.get((i+1)%p.size());area+=u.y()*v.z()-u.z()*v.y();
         }
         return Math.min(Math.min(a.volume(),b.volume()),Math.abs(area)*.5*width*a.size().y()*a.size().z());
+    }
+    /** Vertices of the actual intersection prism in part-local coordinates. */
+    public static List<Vec3> intersectionVertices(Cube a,Cube b){
+        if(intersectionVolume(a,b)<=0)return List.of();
+        double x0=(Math.max(a.min().x(),b.min().x())-a.min().x())/a.size().x();
+        double x1=(Math.min(a.max().x(),b.max().x())-a.min().x())/a.size().x();
+        List<Vec3> result=new ArrayList<>();
+        for(Vec3 p:intersectionSection(a,b)){
+            result.add(a.point(x0,p.y(),p.z()));result.add(a.point(x1,p.y(),p.z()));
+        }
+        return List.copyOf(result);
+    }
+    private static List<Vec3> intersectionSection(Cube a,Cube b){
+        List<Vec3> p=List.of(a.inversePoint(b.point(0,0,0)),a.inversePoint(b.point(0,1,0)),
+            a.inversePoint(b.point(0,1,1)),a.inversePoint(b.point(0,0,1)));
+        for(int axis=1;axis<=2;axis++){
+            p=clip(p,axis,0,true);p=clip(p,axis,1,false);
+        }
+        return p;
     }
     private static double coordinate(Vec3 p,int axis){return axis==1?p.y():p.z();}
     private static List<Vec3> clip(List<Vec3> p,int axis,double bound,boolean lower){
