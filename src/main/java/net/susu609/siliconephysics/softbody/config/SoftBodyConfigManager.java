@@ -5,11 +5,14 @@ import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import net.minecraftforge.fml.loading.FMLPaths;
+import net.susu609.siliconephysics.character.*;
 import net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option;
 
 /** Client-thread configuration store. The small TOML schema contains integer scalars only. */
 public final class SoftBodyConfigManager {
     private static SoftBodyConfig active,preview;
+    private static CharacterStore store;
+    private static CharacterProfile selectedProfile;
     private static long templateRevision;
     private SoftBodyConfigManager(){}
     private static Path path(){return FMLPaths.CONFIGDIR.get().resolve("siliconephysics-client.toml");}
@@ -39,7 +42,45 @@ public final class SoftBodyConfigManager {
         next.profile();next.adaptiveProfile();next.pixelProfile();next.textureMode();next.material();next.heavyChestMaterial();next.settings();
     }
     public static long templateRevision(){current();return templateRevision;}
+    private static Map<String,Integer> scalars(SoftBodyConfig config){
+        Map<String,Integer> out=new HashMap<>();
+        for(var option:Option.values())out.put(option.key(),config.get(option));
+        return out;
+    }
     private static SoftBodyConfig load(){
+        SoftBodyConfig legacy=loadLegacy();
+        try{
+            CharacterStore candidate=new CharacterStore(FMLPaths.CONFIGDIR.get().resolve("siliconephysics").resolve("characters"));
+            CharacterProfile selected=candidate.initialize(scalars(legacy));
+            SoftBodyConfig config=SoftBodyConfig.fromSavedValues(selected.physics());validate(config);
+            store=candidate;selectedProfile=selected;return config;
+        }catch(IOException|RuntimeException ex){
+            com.mojang.logging.LogUtils.getLogger().error("Character profile unavailable; using legacy config without modifying profiles",ex);
+            store=null;selectedProfile=null;return legacy;
+        }
+    }
+    public static CharacterProfile selectedProfile(){current();return selectedProfile;}
+    private static CharacterStore requireStore()throws IOException{
+        current();if(store==null)throw new IOException("Character profile store unavailable");return store;
+    }
+    public static CharacterStore.Catalog profiles()throws IOException{return requireStore().catalog();}
+    public static CharacterProfile createProfile(String name)throws IOException{return requireStore().create(name,scalars(new SoftBodyConfig()));}
+    public static CharacterProfile duplicateProfile(String id,String name)throws IOException{return requireStore().duplicate(id,name);}
+    public static CharacterProfile renameProfile(String id,String name)throws IOException{
+        CharacterProfile renamed=requireStore().rename(id,name);
+        if(selectedProfile.id().equals(id))selectedProfile=renamed;
+        return renamed;
+    }
+    public static void deleteProfile(String id)throws IOException{requireStore().delete(id);}
+    public static void selectProfile(String id)throws IOException{
+        CharacterStore repo=requireStore();
+        CharacterProfile candidate=repo.load(id);
+        SoftBodyConfig next=SoftBodyConfig.fromSavedValues(candidate.physics());validate(next);
+        selectedProfile=repo.select(id);active=next;preview=null;
+        // Also invalidate on character identity changes, even if scalar values match.
+        templateRevision++;
+    }
+    private static SoftBodyConfig loadLegacy(){
         SoftBodyConfig result=new SoftBodyConfig();
         if(!Files.isRegularFile(path())){
             result.set(Option.ENABLED,Boolean.getBoolean("siliconephysics.playerPreview")?1:0);
@@ -61,16 +102,11 @@ public final class SoftBodyConfigManager {
     public static void apply(SoftBodyConfig draft)throws IOException{
         SoftBodyConfig next=new SoftBodyConfig(draft),previous=current();
         validate(next);
-        Path file=path();Files.createDirectories(file.getParent());
-        StringBuilder data=new StringBuilder("# SiliconePhysics client configuration\n# Toggles: 0 = off, 1 = on\n");
-        for(var option:Option.values())data.append(option.key()).append(" = ").append(next.get(option)).append('\n');
-        Path tmp=Files.createTempFile(file.getParent(),"siliconephysics-", ".tmp");
-        try{
-            Files.writeString(tmp,data,StandardCharsets.UTF_8);
-            try{Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
-            catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}
-        }finally{Files.deleteIfExists(tmp);}
-        active=next;preview=null;
+        CharacterStore repo=requireStore();
+        Map<String,Integer> values=new HashMap<>(selectedProfile.physics());values.putAll(scalars(next));
+        CharacterProfile updated=selectedProfile.withPhysics(values);
+        repo.save(updated);
+        selectedProfile=updated;active=next;preview=null;
         if(!next.sameTemplate(previous))templateRevision++;
     }
 }

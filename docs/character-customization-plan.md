@@ -22,15 +22,23 @@ item means code exists, not that a new Forge build or runtime test passed.
 
 ## Phase 1 — Character Foundation
 
-- [ ] Define versioned CharacterProfile, SkinProfile and BodyMorph data,
+- [x] Define versioned CharacterProfile, SkinProfile and BodyMorph data,
   with the existing physics settings represented without duplicating them.
-- [ ] Store named profiles in config/siliconephysics/characters/.
-- [ ] Create, duplicate, rename, select and delete profiles (protect the
+- [x] Store named profiles in config/siliconephysics/characters/.
+- [x] Create, duplicate, rename, select and delete profiles (protect the
   default and active profile; use stable identifiers).
-- [ ] Migrate siliconephysics-client.toml without losing existing settings.
-- [ ] Keep draft preview separate from persisted profile; atomic saves,
+- [x] Migrate siliconephysics-client.toml without losing existing settings.
+- [x] Keep draft preview separate from persisted profile; atomic saves,
   validation, malformed-file recovery and safe paths.
-- [ ] Tests for profile round-trip, migration, switching and cancellation.
+- [x] Tests for profile round-trip, migration, switching and cancellation.
+
+Phase 1 implementation: versioned UTF-8 Java properties rather than JSON,
+to keep persistence dependency-free. The legacy TOML remains untouched as
+a migration backup. Store CRUD and manager APIs exist; profile management
+widgets are still Phase 6. The manager uses the selected profile for F8
+physics Apply, preserves unknown scalar keys, and refuses to overwrite
+unreadable profiles. The independent CharacterStoreTest passed using
+javac --release 17. Minecraft-dependent manager integration is unverified.
 
 ## Phase 2 — Body Morph
 

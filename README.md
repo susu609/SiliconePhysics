@@ -19,7 +19,7 @@ F8 has General, Material, Geometry, Body, Motion, Collision, Performance
 and Debug tabs. Two side panels leave the world visible in the center.
 Drag the center to orbit, scroll to zoom, double-click to reset.
 Scroll the right panel to browse settings. Draft edits preview after
-five idle client ticks; Apply saves to config/siliconephysics-client.toml,
+five idle client ticks; Apply saves to the selected profile under config/siliconephysics/characters/; the old TOML is retained as a migration backup.
 Revert/Close discard unsaved edits. Closing restores the original camera.
 
 Adaptive chest V3 uses model-pixel size per Outer, independent proportions,
@@ -41,5 +41,4 @@ metrics. Planned collision features are not active.
 Standalone Java geometry, physics, mesh, configuration and camera tests
 have been reported in their respective implementation documents. A full
 Forge build and RunClient for the current head are not verified.
-Character profiles, body morph, skin library, Chest V4 and self-collision
-are tracked in the active roadmap, not implemented features.
+Character profile persistence and management APIs are implemented; profile UI, body morph rendering, skin library, Chest V4 and self-collision remain in the active roadmap.
