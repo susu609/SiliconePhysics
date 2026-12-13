@@ -116,13 +116,14 @@ public final class PlayerSoftBodyPreview {
     public static boolean render(AbstractClientPlayer player,PlayerModel<?> model,float partialTick,PoseStack stack,
                                  VertexConsumer consumer,MultiBufferSource buffers,int light,int overlay,float r,float g,float b,float a){
         Minecraft mc=Minecraft.getInstance();
+        if(player!=mc.player)return false;
         SoftBodyConfig config=SoftBodyConfigManager.current();
         long nextRevision=SoftBodyConfigManager.templateRevision();
         if(revision!=nextRevision){
             revision=nextRevision;CACHE.clear();MANAGER.clear();active=null;current=null;lastWorld=null;
             failed=false;metrics=null;lastFrame=-1;
         }
-        if(failed||!config.on(Option.ENABLED)||!config.on(Option.PLAYER)||player!=mc.player||player.isSpectator()||model.young){metrics=null;return false;}
+        if(failed||!config.on(Option.ENABLED)||!config.on(Option.PLAYER)||player.isSpectator()||model.young){metrics=null;return false;}
         List<MeshDeformer.SurfaceVertex[]> output=new ArrayList<>();
         try {
             Prepared prepared=CACHE.computeIfAbsent(model,m->prepare(m,config));
