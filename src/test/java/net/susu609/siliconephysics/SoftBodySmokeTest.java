@@ -32,6 +32,7 @@ public final class SoftBodySmokeTest {
         var clock=new SimulationClock(SoftBodySettings.DEFAULT);
         check(clock.advance(1.0,()->{})==8,"substep cap");
         RotatedCuboidTest.run();
+        AdaptiveChestGeometryTest.run();
         adaptiveChest();
         configuration();
         jointAndRegionalMotion();

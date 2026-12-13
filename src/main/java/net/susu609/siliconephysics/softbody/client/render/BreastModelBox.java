@@ -3,6 +3,8 @@ package net.susu609.siliconephysics.softbody.client.render;
 import java.util.*;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.geometry.ModelGeometry;
+import net.susu609.siliconephysics.softbody.geometry.AdaptiveChestGeometry;
+import net.susu609.siliconephysics.softbody.geometry.AdaptiveChestProfile;
 import net.susu609.siliconephysics.softbody.geometry.LatticeGenerator.Grid;
 import net.susu609.siliconephysics.softbody.constraint.*;
 import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.Corner;
@@ -43,6 +45,16 @@ public final class BreastModelBox {
             result.add(new BreastModelBox(torso,cube,front));
         }
         return List.copyOf(result);
+    }
+
+    /** Preview-only adaptive rest geometry. The new profile supplies both gaps.
+     * Do not feed its segments into the legacy rear-face attachment/render path.
+     */
+    public static AdaptiveChestGeometry.Result fitAdaptive(ModelGeometry.Cube torso,Front front,
+            Profile base,AdaptiveChestProfile adaptive){
+        Objects.requireNonNull(front);Objects.requireNonNull(base);Objects.requireNonNull(adaptive);
+        return AdaptiveChestGeometry.fit(torso,front==Front.POSITIVE_Z,
+            base.width(),base.height(),base.depth(),base.top(),adaptive);
     }
 
     /** Attach the entire rear lattice face to the matching torso surface, not to one pivot. */

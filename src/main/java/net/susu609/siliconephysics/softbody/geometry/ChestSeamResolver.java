@@ -1,0 +1,51 @@
+package net.susu609.siliconephysics.softbody.geometry;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.susu609.siliconephysics.softbody.core.Vec3;
+import net.susu609.siliconephysics.softbody.geometry.ModelGeometry.Cube;
+
+/** Rest-space seam placement and exact intersection for X-rotated cuboids. */
+public final class ChestSeamResolver {
+    private ChestSeamResolver(){}
+    public static Vec3 direction(double degrees,boolean positiveZ){
+        double a=Math.toRadians(degrees);
+        return new Vec3(0,Math.sin(a),(positiveZ?1:-1)*Math.cos(a));
+    }
+    public static double penetration(double length,double depth,double ratio){return Math.min(length*ratio,depth*.35);}
+    public static Vec3 outerOrigin(Vec3 anchor,double length,double innerTilt,double outerTilt,
+                                   double depth,double ratio,boolean positiveZ){
+        return anchor.add(direction(innerTilt,positiveZ).mul(length))
+            .sub(direction(outerTilt,positiveZ).mul(penetration(length,depth,ratio)));
+    }
+    /** Clip B's YZ cross-section in A's normalized local frame; X is unchanged by either rotation. */
+    public static double intersectionVolume(Cube a,Cube b){
+        if(a.volume()<=0||b.volume()<=0)return 0;
+        double width=Math.min(a.max().x(),b.max().x())-Math.max(a.min().x(),b.min().x());
+        if(width<=0)return 0;
+        List<Vec3> p=List.of(a.inversePoint(b.point(0,0,0)),a.inversePoint(b.point(0,1,0)),
+            a.inversePoint(b.point(0,1,1)),a.inversePoint(b.point(0,0,1)));
+        for(int axis=1;axis<=2;axis++){
+            p=clip(p,axis,0,true);p=clip(p,axis,1,false);
+        }
+        double area=0;
+        for(int i=0;i<p.size();i++){
+            Vec3 u=p.get(i),v=p.get((i+1)%p.size());area+=u.y()*v.z()-u.z()*v.y();
+        }
+        return Math.min(Math.min(a.volume(),b.volume()),Math.abs(area)*.5*width*a.size().y()*a.size().z());
+    }
+    private static double coordinate(Vec3 p,int axis){return axis==1?p.y():p.z();}
+    private static List<Vec3> clip(List<Vec3> p,int axis,double bound,boolean lower){
+        if(p.isEmpty())return p;
+        List<Vec3> out=new ArrayList<>();Vec3 prev=p.get(p.size()-1);
+        double d0=coordinate(prev,axis)-bound;
+        for(Vec3 next:p){
+            double d1=coordinate(next,axis)-bound;
+            boolean in0=lower?d0>=0:d0<=0,in1=lower?d1>=0:d1<=0;
+            if(in0!=in1)out.add(prev.lerp(next,d0/(d0-d1)));
+            if(in1)out.add(next);
+            prev=next;d0=d1;
+        }
+        return out;
+    }
+}

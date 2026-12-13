@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phase 1 foundation implemented; test execution and later phases pending.
+Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Forge integration and Phase 3 visual approval remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -29,14 +29,25 @@ extension threshold. Maintain the existing vanilla gameplay and hitboxes.
 
 ## Phase 2 — Adaptive Geometry & Edge Alignment
 
-- [ ] Add an adaptive profile with Size 0–300%, threshold and independent tilt/gap parameters.
-- [ ] Generate Outer first; add Inner only above the threshold and minimum viable geometry size.
-- [ ] Grow Inner continuously from the torso, keeping it smaller and closer to the centerline than Outer.
-- [ ] Add ChestSegment metadata (side, role, parent, stable ID) and ChestSeamResolver.
-- [ ] Align selected edges using the rotated local coordinate frames rather than independent fixed offsets.
-- [ ] Check actual 3D overlap and torso attachment; adjust placement within bounded limits or fall back safely.
-- [ ] Prevent left/right intersections and invalid or degenerate geometry.
-- [ ] Verify continuity around the threshold and preserve the existing one-cuboid path where applicable.
+- [x] Add an adaptive profile with Size 0–300%, threshold and independent tilt/gap parameters.
+- [x] Generate Outer first; add Inner only above the threshold with a finite embedded seed.
+- [x] Grow Inner from the torso, keeping it smaller and closer to the centerline than Outer.
+- [x] Add ChestSegment metadata (side, role, parent, stable ID) and ChestSeamResolver.
+- [x] Align the Inner front/top edge to the Outer top plane using rotated coordinates.
+- [x] Compute actual 3D intersection by YZ polygon clipping times X overlap; fall back to Outer-only if the chain fails validation.
+- [x] Bound width and gap to avoid left/right intersections.
+- [x] Test continuity of the Outer corners around the threshold, both front directions and parameter extremes.
+
+Implementation notes: the adaptive generator is pure Java and exposed via
+BreastModelBox.fitAdaptive; the original fit/render path is unchanged.
+Outer dimensions scale by sqrt(Size / 100); width is capped to the available
+half-torso width. A small embedded Inner seed keeps Outer placement continuous
+as extension begins. Inner length is bounded to 85% of Outer depth, and its
+height/width remain smaller. The adaptive profile's model-pixel gaps override
+the legacy proportional gap only in the new preview path. The effective Inner
+gap is bounded by Outer gap. A failed overlap test reports extensionFallback
+and keeps a directly attached Outer. No new solver/UV/renderer is activated.
+Visual seam quality and the finite seed's visibility require Phase 3 review.
 
 Initial seam construction for negative-Z front (model Y points down):
 
