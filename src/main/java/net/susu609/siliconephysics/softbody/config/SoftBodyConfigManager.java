@@ -9,13 +9,34 @@ import net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option;
 
 /** Client-thread configuration store. The small TOML schema contains integer scalars only. */
 public final class SoftBodyConfigManager {
-    private static SoftBodyConfig active;
+    private static SoftBodyConfig active,preview;
     private static long templateRevision;
     private SoftBodyConfigManager(){}
     private static Path path(){return FMLPaths.CONFIGDIR.get().resolve("siliconephysics-client.toml");}
+    /** Effective client configuration, including a temporary screen preview. */
     public static SoftBodyConfig current(){
         if(active==null)active=load();
+        return new SoftBodyConfig(preview==null?active:preview);
+    }
+    public static SoftBodyConfig saved(){
+        if(active==null)active=load();
         return new SoftBodyConfig(active);
+    }
+    public static void preview(SoftBodyConfig draft){
+        SoftBodyConfig next=new SoftBodyConfig(draft);
+        validate(next);
+        SoftBodyConfig previous=current();
+        preview=next;
+        if(!next.sameTemplate(previous))templateRevision++;
+    }
+    public static void clearPreview(){
+        if(preview==null)return;
+        SoftBodyConfig previous=current();
+        preview=null;
+        if(!saved().sameTemplate(previous))templateRevision++;
+    }
+    private static void validate(SoftBodyConfig next){
+        next.profile();next.adaptiveProfile();next.textureMode();next.material();next.settings();
     }
     public static long templateRevision(){current();return templateRevision;}
     private static SoftBodyConfig load(){
@@ -39,7 +60,7 @@ public final class SoftBodyConfigManager {
     }
     public static void apply(SoftBodyConfig draft)throws IOException{
         SoftBodyConfig next=new SoftBodyConfig(draft),previous=current();
-        next.profile();next.adaptiveProfile();next.textureMode();next.material();next.settings();
+        validate(next);
         Path file=path();Files.createDirectories(file.getParent());
         StringBuilder data=new StringBuilder("# SiliconePhysics client configuration\n# Toggles: 0 = off, 1 = on\n");
         for(var option:Option.values())data.append(option.key()).append(" = ").append(next.get(option)).append('\n');
@@ -49,7 +70,7 @@ public final class SoftBodyConfigManager {
             try{Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
             catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}
         }finally{Files.deleteIfExists(tmp);}
-        active=next;
+        active=next;preview=null;
         if(!next.sameTemplate(previous))templateRevision++;
     }
 }

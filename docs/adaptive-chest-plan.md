@@ -236,6 +236,24 @@ added/copied configuration, geometry-panel, legacy box and configuration-test
 sources match the draft Git blob hashes. Minecraft-dependent renderer, screen
 and config-manager integration have not been compiled or executed here.
 
+### In-world side-panel configuration
+
+F8 uses two edge-aligned panels with no center background or schematic.
+The actual local player remains visible in the world. Opening the screen
+temporarily selects the front third-person camera; the View button switches
+front/back and removal restores the previous camera. The screen does not
+pause singleplayer and does not forward movement or attack input.
+
+Draft changes are previewed in memory after five client ticks without a new
+edit (roughly 250 ms at 20 TPS), so dragging does not rebuild the template
+every frame. Apply writes the config and commits the preview; Revert or
+screen removal clears unsaved changes. Template revision tracks effective
+configuration changes, including preview cancellation. Camera collisions
+with blocks and actual render behavior require in-game validation.
+The old offline geometry tool remains available. SidePanelLayoutTest passed
+30 GUI-size combinations using javac --release 17 (layout arithmetic only).
+Minecraft-dependent screen and preview lifecycle still need runtime testing.
+
 ## Phase 7 — Validation & Balancing
 
 - [ ] Test Size 0, 1, 50, 100, 101, 180, 250 and 300%, and all supported tilt extremes.
