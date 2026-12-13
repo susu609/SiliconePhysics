@@ -2,6 +2,8 @@ package net.susu609.siliconephysics.softbody.client.gui;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.CameraType;
+import net.minecraft.world.entity.Entity;
+import net.susu609.siliconephysics.softbody.client.camera.ConfigOrbitCamera;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,6 +27,13 @@ public final class SoftBodyConfigScreen extends Screen {
     private int previewDelay;
     private CameraType originalCamera;
     private boolean cameraCaptured;
+    private ConfigOrbitCamera orbit;
+    private Entity orbitEntity;
+    private Object orbitLevel;
+    private long lastOrbitFrame;
+    private boolean orbitDragging,orbitMoved;
+    private double dragStartX,dragStartY,lastClickX,lastClickY;
+    private long lastClick;
     private Button apply,revert;
     private final Map<Option,Slider> sliders=new EnumMap<>(Option.class);
     private String status="";
@@ -47,14 +56,21 @@ public final class SoftBodyConfigScreen extends Screen {
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void init(){
-        if(!cameraCaptured&&minecraft!=null&&minecraft.player!=null){
+        if(!cameraCaptured&&minecraft!=null&&minecraft.player!=null&&minecraft.level!=null
+            &&minecraft.getCameraEntity()==minecraft.player&&!minecraft.player.isSpectator()){
             originalCamera=minecraft.options.getCameraType();cameraCaptured=true;
-            minecraft.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            orbitEntity=minecraft.player;orbitLevel=minecraft.level;
+            orbit=new ConfigOrbitCamera(minecraft.player.getYRot());
+            lastOrbitFrame=System.nanoTime();
+            // Keep the real player render enabled while the mixin controls the camera.
+            minecraft.options.setCameraType(CameraType.THIRD_PERSON_BACK);
         }
+        orbitDragging=false;lastClick=0;
         rebuild();
     }
     @Override public void tick(){
         super.tick();
+        if(cameraCaptured&&!orbitAvailable())releaseCamera();
         if(previewDelay>0&&--previewDelay==0)try{
             SoftBodyConfigManager.preview(draft);
             status=draft.equals(SoftBodyConfigManager.saved())?"Saved":"Live / unsaved";
@@ -62,15 +78,57 @@ public final class SoftBodyConfigScreen extends Screen {
             SoftBodyConfigManager.clearPreview();status="Invalid preview";
         }
     }
-    private void cycleCamera(Button button){
-        if(minecraft==null||!cameraCaptured)return;
-        CameraType next=minecraft.options.getCameraType()==CameraType.THIRD_PERSON_FRONT
-            ?CameraType.THIRD_PERSON_BACK:CameraType.THIRD_PERSON_FRONT;
-        minecraft.options.setCameraType(next);
-        button.setMessage(cameraMessage());
+    private boolean orbitAvailable(){
+        return cameraCaptured&&orbit!=null&&minecraft!=null&&minecraft.screen==this
+            &&minecraft.level==orbitLevel&&minecraft.player==orbitEntity
+            &&minecraft.getCameraEntity()==orbitEntity&&!minecraft.player.isSpectator();
     }
-    private Component cameraMessage(){
-        return Component.literal(minecraft!=null&&minecraft.options.getCameraType()==CameraType.THIRD_PERSON_BACK?"View: Back":"View: Front");
+    /** Called only by CameraMixin. Frame-time smoothing is render-rate independent. */
+    public ConfigOrbitCamera.View orbitView(Entity entity){
+        if(!orbitAvailable()||entity!=orbitEntity)return null;
+        long now=System.nanoTime();
+        double seconds=Math.max(0,(now-lastOrbitFrame)*1e-9);
+        lastOrbitFrame=now;
+        return orbit.advance(seconds);
+    }
+    private void releaseCamera(){
+        orbitDragging=false;lastClick=0;orbit=null;orbitEntity=null;orbitLevel=null;
+        if(cameraCaptured&&minecraft!=null)minecraft.options.setCameraType(originalCamera);
+        cameraCaptured=false;
+    }
+    private boolean center(double x,double y){
+        return x>=left+navWidth&&x<settingsX-4&&y>=0&&y<height;
+    }
+    @Override public boolean mouseClicked(double x,double y,int button){
+        if(button==0&&orbitAvailable()&&center(x,y)){
+            orbitDragging=true;orbitMoved=false;dragStartX=x;dragStartY=y;
+            setFocused(null);return true;
+        }
+        lastClick=0;
+        return super.mouseClicked(x,y,button);
+    }
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){
+        if(button==0&&orbitDragging){
+            if(orbitAvailable()){
+                if(Math.hypot(x-dragStartX,y-dragStartY)>3)orbitMoved=true;
+                orbit.drag(dx,dy);
+            }
+            return true;
+        }
+        return super.mouseDragged(x,y,button,dx,dy);
+    }
+    @Override public boolean mouseReleased(double x,double y,int button){
+        if(button==0&&orbitDragging){
+            orbitDragging=false;
+            long now=System.nanoTime();
+            if(orbitAvailable()&&!orbitMoved&&center(x,y)){
+                if(lastClick!=0&&now-lastClick<=300_000_000L&&Math.hypot(x-lastClickX,y-lastClickY)<=5){
+                    orbit.reset();lastClick=0;
+                }else{lastClick=now;lastClickX=x;lastClickY=y;}
+            }else lastClick=0;
+            return true;
+        }
+        return super.mouseReleased(x,y,button);
     }
     private void rebuild(){
         clearWidgets();sliders.clear();
@@ -86,7 +144,7 @@ public final class SoftBodyConfigScreen extends Screen {
             b.active=t!=tab;addRenderableWidget(b);index++;
         }
         int controls=top+20+Tab.values().length*navRow;
-        Button camera=Button.builder(cameraMessage(),this::cycleCamera)
+        Button camera=Button.builder(Component.literal("Reset camera"),b->{if(orbitAvailable())orbit.reset();})
             .bounds(left+4,controls,navWidth-8,18).build();
         camera.active=cameraCaptured;addRenderableWidget(camera);
         int half=(navWidth-10)/2;
@@ -163,6 +221,7 @@ public final class SoftBodyConfigScreen extends Screen {
         updateButtons();
     }
     @Override public boolean mouseScrolled(double mx,double my,double amount){
+        if(orbitAvailable()&&center(mx,my)&&amount!=0){orbit.zoom(amount);return true;}
         if(mx<settingsX-4||mx>settingsX+settingsWidth+4||my<top||my>top+panelHeight||amount==0)
             return super.mouseScrolled(mx,my,amount);
         int next=Math.max(0,Math.min(Math.max(0,(rows-1)/pageSize),page+(amount>0?-1:1)));
@@ -172,9 +231,7 @@ public final class SoftBodyConfigScreen extends Screen {
     @Override public void onClose(){if(minecraft!=null)minecraft.setScreen(parent);}
     @Override public void removed(){
         previewDelay=0;SoftBodyConfigManager.clearPreview();
-        if(cameraCaptured&&minecraft!=null){
-            minecraft.options.setCameraType(originalCamera);cameraCaptured=false;
-        }
+        releaseCamera();
         super.removed();
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial){

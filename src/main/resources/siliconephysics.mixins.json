@@ -6,7 +6,8 @@
   "refmap": "siliconephysics.refmap.json",
   "client": [
     "client.LivingEntityRendererMixin",
-    "client.PlayerModelMixin"
+    "client.PlayerModelMixin",
+    "client.CameraMixin"
   ],
   "injectors": {
     "defaultRequire": 1
