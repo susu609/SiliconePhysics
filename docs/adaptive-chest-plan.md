@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: proposed; all phases below are pending implementation.
+Status: Phase 1 foundation implemented; test execution and later phases pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -20,10 +20,12 @@ extension threshold. Maintain the existing vanilla gameplay and hitboxes.
 
 ## Phase 1 — Rotated Cuboid Foundation
 
-- [ ] Extend ModelGeometry.Cube with a rest pivot and X rotation; preserve the existing constructor and zero-rotation behavior.
-- [ ] Implement forward and inverse coordinate transforms, normalized point sampling, containment and corner enumeration.
-- [ ] Keep volume and local dimensions independent of rotation; audit GeometryClassifier and all axis-aligned assumptions.
-- [ ] Test round trips, positive/negative front directions, unchanged vanilla cuboids, and rotation-invariant volume.
+- [x] Extend ModelGeometry.Cube with a rest pivot and X rotation; preserve the existing constructor and zero-rotation behavior.
+- [x] Implement forward and inverse coordinate transforms, normalized point sampling, containment and corner enumeration.
+- [x] Keep volume and local dimensions independent of rotation; update duplicate classification and joint coordinate mapping.
+- [ ] Audit adaptive chest attachment and UV projection when rotated chest segments are enabled (Phases 2, 4 and 5).
+- [x] Add regression tests for round trips, positive/negative front directions, unchanged vanilla cuboids, lattice mass and rotation-invariant volume.
+- [ ] Execute regression tests and validate the Forge build.
 
 ## Phase 2 — Adaptive Geometry & Edge Alignment
 

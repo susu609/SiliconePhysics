@@ -17,23 +17,23 @@ public final class JointSurfaceBuilder {
             ModelGeometry.Cube parent,LatticeGenerator.Grid pg,Vec3 pivot,
             Function<Vec3,Vec3> childToParent,double compliance){
         Vec3 size=child.size(),center=child.min().add(size.mul(.5));
+        Vec3 localPivot=child.unrotatePoint(pivot);
         int normal=0;
         double best=-1;
         for(int a=0;a<3;a++){
-            double score=Math.abs(axis(center.sub(pivot),a))/axis(size,a);
+            double score=Math.abs(axis(center.sub(localPivot),a))/axis(size,a);
             if(score>best){best=score;normal=a;}
         }
         int[] counts={cg.nx(),cg.ny(),cg.nz()};
-        int face=axis(pivot,normal)<=axis(center,normal)?0:counts[normal]-1;
+        int face=axis(localPivot,normal)<=axis(center,normal)?0:counts[normal]-1;
         List<Constraint> result=new ArrayList<>();
         for(int z=0;z<cg.nz();z++)for(int y=0;y<cg.ny();y++)for(int x=0;x<cg.nx();x++){
             int[] coord={x,y,z};
             if(coord[normal]!=face)continue;
             Vec3 local=child.point((double)x/(cg.nx()-1),(double)y/(cg.ny()-1),(double)z/(cg.nz()-1));
-            Vec3 q=childToParent.apply(local).sub(parent.min());
-            Vec3 ps=parent.size();
+            Vec3 q=parent.inversePoint(childToParent.apply(local));
             // MeshBinding clamps to the nearest point on the parent cuboid.
-            MeshBinding binding=MeshBinding.at(pg,q.x()/ps.x(),q.y()/ps.y(),q.z()/ps.z());
+            MeshBinding binding=MeshBinding.at(pg,q.x(),q.y(),q.z());
             for(Vec3 ax:AXES)result.add(new SurfaceAttachmentConstraint(cg.index(x,y,z),
                 binding.indices(),binding.weights(),ax,compliance));
         }

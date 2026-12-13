@@ -31,6 +31,7 @@ public final class SoftBodySmokeTest {
         check(body.positions[0].y()>=.1-1e-9,"plane collision");
         var clock=new SimulationClock(SoftBodySettings.DEFAULT);
         check(clock.advance(1.0,()->{})==8,"substep cap");
+        RotatedCuboidTest.run();
         adaptiveChest();
         configuration();
         jointAndRegionalMotion();
