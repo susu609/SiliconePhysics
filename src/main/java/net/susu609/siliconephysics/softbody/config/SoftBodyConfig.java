@@ -1,0 +1,103 @@
+package net.susu609.siliconephysics.softbody.config;
+
+import java.util.*;
+import net.susu609.siliconephysics.softbody.core.*;
+import net.susu609.siliconephysics.softbody.client.render.BreastModelBox;
+
+/** A detached configuration snapshot. All UI values are integers in explicit display units. */
+public final class SoftBodyConfig {
+    public enum Tab { GENERAL, MATERIAL, GEOMETRY, BODY, MOTION, COLLISION, PERFORMANCE, DEBUG }
+    public enum Option {
+        ENABLED(Tab.GENERAL,"Enable physics",1), PLAYER(Tab.GENERAL,"Player soft-body",1),
+        CHEST(Tab.GENERAL,"BreastModelBox",1), SKIN(Tab.GENERAL,"Skin overlay",1),
+        HIDE_ARMOR(Tab.GENERAL,"Hide chest with armor",1),
+        DENSITY(Tab.MATERIAL,"Density","kg/m3",500,2000,50,1100),
+        STRETCH(Tab.MATERIAL,"Stretch compliance","x1e-6",0,100,1,10),
+        VOLUME(Tab.MATERIAL,"Volume compliance","x1e-9",0,100,1,10),
+        POSE(Tab.MATERIAL,"Pose compliance","x1e-6",0,1000,10,200),
+        ATTACHMENT(Tab.MATERIAL,"Surface attachment","x1e-9",0,100,1,10),
+        DAMPING(Tab.MATERIAL,"Damping","/s",0,250,5,70),
+        NODE(Tab.GEOMETRY,"Node spacing","px",1,8,1,4),
+        MESH(Tab.GEOMETRY,"Mesh spacing","px",1,4,1,2),
+        WIDTH(Tab.BODY,"Width","%",10,47,1,40),
+        HEIGHT(Tab.BODY,"Height","%",10,88,1,34),
+        DEPTH(Tab.BODY,"Depth","%",5,100,1,55),
+        TOP(Tab.BODY,"Top offset","%",0,66,1,12),
+        GAP(Tab.BODY,"Center gap","%",0,20,1,6),
+        FRONT(Tab.BODY,"Positive Z front",0),
+        MOTION(Tab.MOTION,"Motion intensity","%",0,200,5,100),
+        GRAVITY(Tab.MOTION,"Gravity","%",0,100,5,0),
+        HZ(Tab.PERFORMANCE,"Simulation frequency","Hz",30,240,30,120),
+        ITERATIONS(Tab.PERFORMANCE,"Solver iterations","",1,16,1,4),
+        SUBSTEPS(Tab.PERFORMANCE,"Max substeps","",1,16,1,8),
+        MAX_NODES(Tab.PERFORMANCE,"Node budget","",64,1024,64,256),
+        RESET(Tab.PERFORMANCE,"Teleport reset distance","blocks",1,16,1,3),
+        METRICS(Tab.DEBUG,"Show solver metrics",1),
+        WIREFRAME(Tab.DEBUG,"Render wireframe",0),
+        NODES(Tab.DEBUG,"Show physics nodes",0),
+        CONSTRAINTS(Tab.DEBUG,"Show stretch constraints",0),
+        TARGETS(Tab.DEBUG,"Show pose targets",0);
+        public final Tab tab;
+        public final String label, unit;
+        public final int min,max,step,initial;
+        public final boolean toggle;
+        Option(Tab tab,String label,int initial){this(tab,label,"",0,1,1,initial,true);}
+        Option(Tab tab,String label,String unit,int min,int max,int step,int initial){
+            this(tab,label,unit,min,max,step,initial,false);
+        }
+        Option(Tab tab,String label,String unit,int min,int max,int step,int initial,boolean toggle){
+            this.tab=tab;this.label=label;this.unit=unit;this.min=min;this.max=max;this.step=step;this.initial=initial;this.toggle=toggle;
+        }
+        public String key(){return name().toLowerCase(Locale.ROOT);}
+        public String display(int n){
+            if(this==FRONT)return n==1?"+Z":"-Z";
+            if(toggle)return n==1?"ON":"OFF";
+            if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
+            return n+(unit.isEmpty()?"":" "+unit);
+        }
+    }
+
+    private final EnumMap<Option,Integer> values=new EnumMap<>(Option.class);
+    public SoftBodyConfig(){for(var o:Option.values())values.put(o,o.initial);}
+    public SoftBodyConfig(SoftBodyConfig other){values.putAll(other.values);}
+    public int get(Option o){return values.get(o);}
+    public boolean on(Option o){return get(o)!=0;}
+    public int upper(Option o){
+        return switch(o){
+            case WIDTH -> Math.min(o.max,(100-get(Option.GAP))/2);
+            case GAP -> Math.min(o.max,100-2*get(Option.WIDTH));
+            case HEIGHT -> Math.min(o.max,100-get(Option.TOP));
+            case TOP -> Math.min(o.max,100-get(Option.HEIGHT));
+            default -> o.max;
+        };
+    }
+    public void set(Option o,int n){
+        int snapped=o.min+(int)Math.round((n-(double)o.min)/o.step)*o.step;
+        values.put(o,Math.max(o.min,Math.min(upper(o),snapped)));
+    }
+    public void reset(Tab tab){
+        // Reset coupled proportions atomically.
+        for(var o:Option.values())if(o.tab==tab)values.put(o,o.initial);
+    }
+    public SoftBodyMaterial material(){
+        return new SoftBodyMaterial(get(Option.DENSITY),get(Option.STRETCH)*1e-6,
+            get(Option.VOLUME)*1e-9,get(Option.POSE)*1e-6,
+            SoftBodyMaterial.SILICONE.jointCompliance(),get(Option.DAMPING)/10.0);
+    }
+    public SoftBodySettings settings(){
+        return new SoftBodySettings(get(Option.NODE)/16.0,get(Option.MESH)/16.0,get(Option.MAX_NODES),
+            1.0/get(Option.HZ),get(Option.ITERATIONS),get(Option.SUBSTEPS),get(Option.RESET));
+    }
+    public BreastModelBox.Profile profile(){
+        return new BreastModelBox.Profile(get(Option.WIDTH)/100.0,get(Option.HEIGHT)/100.0,
+            get(Option.DEPTH)/100.0,get(Option.TOP)/100.0,get(Option.GAP)/100.0);
+    }
+    public BreastModelBox.Front front(){return on(Option.FRONT)?BreastModelBox.Front.POSITIVE_Z:BreastModelBox.Front.NEGATIVE_Z;}
+    public boolean sameTemplate(SoftBodyConfig other){
+        for(var o:Option.values())if((o.tab==Tab.MATERIAL||o.tab==Tab.GEOMETRY||o.tab==Tab.BODY||
+            o.tab==Tab.PERFORMANCE||o==Option.CHEST||o==Option.ENABLED||o==Option.PLAYER)&&get(o)!=other.get(o))return false;
+        return true;
+    }
+    @Override public boolean equals(Object other){return other instanceof SoftBodyConfig c&&values.equals(c.values);}
+    @Override public int hashCode(){return values.hashCode();}
+}
