@@ -1,0 +1,167 @@
+package net.susu609.siliconephysics.softbody.client.render;
+
+import java.util.*;
+import java.util.function.ToDoubleFunction;
+import net.susu609.siliconephysics.softbody.core.Vec3;
+import net.susu609.siliconephysics.softbody.geometry.*;
+import net.susu609.siliconephysics.softbody.geometry.ModelGeometry.Cube;
+import net.susu609.siliconephysics.softbody.geometry.LatticeGenerator.Grid;
+import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
+import net.susu609.siliconephysics.softbody.client.render.uv.*;
+import net.susu609.siliconephysics.softbody.client.render.uv.SkinUVLayout.Face;
+
+/** Builds a clipped rest-space union surface and binds it to the prepared lattice.
+ * Independent lattices are not a welded manifold after deformation.
+ */
+public final class AdaptiveChestMesh {
+    private static final double EPS=1e-9,AREA_EPS=1e-12;
+    private static final int MAX_QUADS=32768;
+    private record Solid(Cube cube,ChestSegment.Side side){}
+    public record Patch(String ownerId,Face face,Quad quad){}
+    public record Result(List<Patch> base,List<Patch> jacket){
+        public Result {base=List.copyOf(base);jacket=List.copyOf(jacket);}
+    }
+    private AdaptiveChestMesh(){}
+    public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
+                               SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
+                               ChestUVMapper.Mode mode,double spacing){
+        if(!Double.isFinite(spacing)||spacing<=0||base.layer()!=SkinUVLayout.Layer.BASE
+            ||(jacket!=null&&jacket.layer()!=SkinUVLayout.Layer.JACKET))
+            throw new IllegalArgumentException("invalid mesh options");
+        List<Solid> solids=new ArrayList<>();solids.add(new Solid(torso,null));
+        for(var seg:segments)solids.add(new Solid(seg.cube(),seg.side()));
+        Set<String> ids=new HashSet<>();
+        for(Solid s:solids)if(!ids.add(s.cube.id())||!grids.containsKey(s.cube.id()))
+            throw new IllegalArgumentException("missing or duplicate lattice");
+        List<Patch> skin=new ArrayList<>(),wear=new ArrayList<>();
+        for(int i=0;i<solids.size();i++){
+            Solid s=solids.get(i);
+            for(Face face:Face.values()){
+                Vec3 a=facePoint(s.cube,face,0,0),b=facePoint(s.cube,face,1,0),d=facePoint(s.cube,face,0,1);
+                Vec3 normal=b.sub(a).cross(d.sub(a));
+                Vec3 outward=s.cube.point(.5,.5,.5).sub(a).mul(-1);
+                boolean flip=normal.dot(outward)<0;
+                int nu=count(b.sub(a).length(),spacing),nv=count(d.sub(a).length(),spacing);
+                // Subdivide at the owner's lattice planes too, so each patch samples local interpolation.
+                Grid g=grids.get(s.cube.id());
+                double[] us=cuts(nu,axisCount(g,face.uAxis)-1),vs=cuts(nv,axisCount(g,face.vAxis)-1);
+                for(int u=0;u<us.length-1;u++)for(int v=0;v<vs.length-1;v++){
+                    Vec3 p=facePoint(s.cube,face,us[u],vs[v]),q=facePoint(s.cube,face,us[u+1],vs[v]);
+                    Vec3 r=facePoint(s.cube,face,us[u+1],vs[v+1]),t=facePoint(s.cube,face,us[u],vs[v+1]);
+                    List<List<Vec3>> visible=List.of(flip?List.of(p,t,r,q):List.of(p,q,r,t));
+                    for(int j=0;j<solids.size()&&!visible.isEmpty();j++){
+                        if(i==j)continue;
+                        Cube blocker=solids.get(j).cube;
+                        List<List<Vec3>> next=new ArrayList<>();
+                        for(var poly:visible)next.addAll(subtract(poly,blocker,outward,i<j));
+                        visible=next;
+                    }
+                    for(var poly:visible){
+                        emit(skin,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,base,mode));
+                        if(jacket!=null)emit(wear,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,jacket,mode));
+                    }
+                }
+            }
+        }
+        return new Result(skin,wear);
+    }
+    private static int count(double length,double spacing){
+        double n=Math.ceil(length/spacing);if(n>128)throw new IllegalArgumentException("mesh subdivision budget");return Math.max(1,(int)n);
+    }
+    private static int axisCount(Grid g,int a){return a==0?g.nx():a==1?g.ny():g.nz();}
+    private static double[] cuts(int n,int lattice){
+        TreeSet<Double> s=new TreeSet<>();for(int i=0;i<=n;i++)s.add(i/(double)n);
+        for(int i=0;i<=lattice;i++)s.add(i/(double)lattice);return s.stream().mapToDouble(Double::doubleValue).toArray();
+    }
+    private static Vec3 facePoint(Cube c,Face f,double u,double v){
+        double[] a=new double[3];a[f.axis]=f.side;a[f.uAxis]=u;a[f.vAxis]=v;return c.point(a[0],a[1],a[2]);
+    }
+    /** Convex polygon minus a convex box. Keep disjoint exterior fragments at each plane. */
+    private static List<List<Vec3>> subtract(List<Vec3> polygon,Cube blocker,Vec3 outward,boolean preferOwner){
+        List<Vec3> remaining=polygon;
+        List<List<Vec3>> out=new ArrayList<>();
+        for(Face plane:Face.values()){
+            ToDoubleFunction<Vec3> distance=p->{
+                double d=Face.axis(blocker.inversePoint(p),plane.axis);
+                return plane.side==0?d:1-d;
+            };
+            if(remaining.stream().allMatch(p->Math.abs(distance.applyAsDouble(p))<=EPS)){
+                // Coplanar exterior faces: keep one owner. Opposing normals represent an internal interface.
+                Vec3 center=blocker.point(.5,.5,.5),on=facePoint(blocker,plane,.5,.5);
+                if(on.sub(center).dot(outward)>0&&preferOwner){out.add(remaining);return out;}
+                continue;
+            }
+            List<Vec3> outside=clip(remaining,p->-distance.applyAsDouble(p));
+            if(area(outside)>AREA_EPS)out.add(outside);
+            remaining=clip(remaining,distance);
+            if(area(remaining)<=AREA_EPS)break;
+        }
+        return out;
+    }
+    private static List<Vec3> clip(List<Vec3> poly,ToDoubleFunction<Vec3> distance){
+        if(poly.isEmpty())return poly;
+        List<Vec3> out=new ArrayList<>();Vec3 a=poly.get(poly.size()-1);double da=snap(distance.applyAsDouble(a));
+        for(Vec3 b:poly){
+            double db=snap(distance.applyAsDouble(b));
+            if((da>=0)!=(db>=0))append(out,a.lerp(b,da/(da-db)));
+            if(db>=0)append(out,b);
+            a=b;da=db;
+        }
+        if(out.size()>1&&out.get(0).sub(out.get(out.size()-1)).length()<EPS)out.remove(out.size()-1);
+        return out;
+    }
+    private static double snap(double d){return Math.abs(d)<EPS?0:d;}
+    private static void append(List<Vec3> out,Vec3 p){if(out.isEmpty()||out.get(out.size()-1).sub(p).length()>EPS)out.add(p);}
+    private static double area(List<Vec3> p){
+        if(p.size()<3)return 0;Vec3 n=Vec3.ZERO;
+        for(int i=1;i<p.size()-1;i++)n=n.add(p.get(i).sub(p.get(0)).cross(p.get(i+1).sub(p.get(0))));
+        return n.length()*.5;
+    }
+    /** Split wherever the affine UV map starts clamping; no interpolation across clamp discontinuities in slope. */
+    private static void emit(List<Patch> out,List<Vec3> poly,Solid owner,Face face,List<Solid> solids,
+                             Map<String,Grid> grids,ChestUVMapper.Mapping map){
+        List<List<Vec3>> pieces=List.of(poly);
+        if(owner.side!=null){
+            for(double bound:new double[]{map.uMin(),map.uMax()})pieces=split(pieces,p->map.raw(p).u()-bound);
+            for(double bound:new double[]{map.vMin(),map.vMax()})pieces=split(pieces,p->map.raw(p).v()-bound);
+        }
+        for(var piece:pieces){
+            // Minecraft consumes quads; triangles are represented by a repeated last vertex.
+            if(piece.size()==4){
+                add(out,owner,face,new Quad(vertex(piece.get(0),owner,solids,grids,map),vertex(piece.get(1),owner,solids,grids,map),
+                    vertex(piece.get(2),owner,solids,grids,map),vertex(piece.get(3),owner,solids,grids,map)));
+            }else for(int i=1;i<piece.size()-1;i++){
+                List<Vec3> tri=List.of(piece.get(0),piece.get(i),piece.get(i+1));
+                if(area(tri)<=AREA_EPS)continue;
+                Vertex a=vertex(tri.get(0),owner,solids,grids,map),b=vertex(tri.get(1),owner,solids,grids,map),c=vertex(tri.get(2),owner,solids,grids,map);
+                add(out,owner,face,new Quad(a,b,c,c));
+            }
+        }
+    }
+    private static List<List<Vec3>> split(List<List<Vec3>> polygons,ToDoubleFunction<Vec3> d){
+        List<List<Vec3>> out=new ArrayList<>();
+        for(var p:polygons){
+            boolean pos=p.stream().anyMatch(q->d.applyAsDouble(q)>EPS),neg=p.stream().anyMatch(q->d.applyAsDouble(q)<-EPS);
+            if(!pos||!neg){out.add(p);continue;}
+            List<Vec3> a=clip(p,d),b=clip(p,q->-d.applyAsDouble(q));
+            if(area(a)>AREA_EPS)out.add(a);if(area(b)>AREA_EPS)out.add(b);
+        }
+        return out;
+    }
+    private static void add(List<Patch> out,Solid owner,Face face,Quad quad){
+        if(out.size()>=MAX_QUADS)throw new IllegalArgumentException("adaptive mesh quad budget");
+        out.add(new Patch(owner.cube.id(),face,quad));
+    }
+    private static Vertex vertex(Vec3 p,Solid owner,List<Solid> solids,Map<String,Grid> grids,ChestUVMapper.Mapping map){
+        // Identical rest-space seam vertices select the same lattice deterministically.
+        Cube c=owner.cube;
+        for(Solid s:solids)if(s.cube.contains(p)&&onBoundary(s.cube,p)){c=s.cube;break;}
+        Vec3 q=c.inversePoint(p);var uv=map.sample(p);
+        return new Vertex(MeshBinding.at(grids.get(c.id()),q.x(),q.y(),q.z()),uv.u(),uv.v());
+    }
+    private static boolean onBoundary(Cube c,Vec3 p){
+        Vec3 q=c.inversePoint(p);
+        for(int a=0;a<3;a++){double v=Face.axis(q,a);if(Math.abs(v)<EPS||Math.abs(v-1)<EPS)return true;}
+        return false;
+    }
+}

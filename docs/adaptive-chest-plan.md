@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–4 foundations implemented; Phase 4 standalone Java regression tests passed. Phase 3 visual approval, Forge validation, and runtime mesh/UV integration remain pending.
+Status: Phases 1–5 foundation implemented; standalone geometry, overlap physics and mesh/UV regression tests passed. Visual approval, runtime integration and Forge validation remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -146,48 +146,46 @@ The full Gradle build, full smoke suite and Minecraft runClient were not run.
 
 ## Phase 5 — Surface Mesh & Adaptive UV Mapping
 
-### 5A — Surface mesh
+- [x] Implement convex face subtraction against rotated cuboids, with coplanar ownership.
+- [x] Bind clipped polygons to rest-space lattices, subdividing along owner lattice planes and mesh spacing.
+- [x] Capture all six torso face UV regions independently for base and jacket.
+- [x] Provide FIXED, ADAPTIVE and EXPANSION modes, retaining the original skin texture.
+- [x] Use a shared rest-space projection for Inner/Outer in adaptive modes, preserving side-specific UV regions.
+- [x] Split faces at UV clamp boundaries; repeat edge texels rather than extrapolate into unrelated skin regions.
+- [x] Provide separate jacket mesh UVs on the same physical geometry.
+- [x] Select a deterministic common lattice for identical rest-space seam vertices.
+- [x] Add offline regression tests for both front directions, multiple sizes/modes, bounded UVs, exterior surface area and seam UVs.
+- [x] Execute standalone mesh regression tests across 36 size/front/mode combinations.
+- [ ] Verify actual asymmetric/transparent skins in game.
+- [ ] Integrate with PlayerSoftBodyPreview and cache by applied profile, with complete torso/jacket fallback when chest is hidden.
+- [ ] Verify deformed seam continuity, lighting, winding, z-fighting and vertex cost.
+- [ ] Consider a dynamic texture only if the UV-only approach is insufficient.
 
-- [ ] Remove only occluded portions of intersecting faces, not entire partially visible faces.
-- [ ] Bind generated/clipped vertices to the existing lattice and reconstruct normals from deformed geometry.
-- [ ] Avoid visible holes, internal surfaces, z-fighting and seam separation during deformation.
+Implementation: AdaptiveChestMesh, SkinUVLayout and ChestUVMapper. The output
+is a clipped rest-space surface, not a welded deformed manifold. Matching
+seam vertices select the same lattice, but T-junctions and interpolation
+between independently deformed faces can still cause gaps. UV projection
+uses torso-local X and Y plus a forward-depth contribution; EXPANSION
+prioritizes a 16 texels/block reference in that projected domain, not exact
+surface-geodesic density. FIXED uses per-face regions. Base torso UVs are
+preserved; chest UVs use half-texel-inset bounds. Jacket uses the same
+geometry with separately captured UVs; layer visibility and geometric
+offset remain renderer responsibilities. No texture allocation or pixel
+readback is required. The mesh must be cached after configuration Apply,
+not regenerated per frame. Maximum 32,768 quads per layer; oversize or
+invalid layouts must trigger a safe legacy fallback during integration.
+Do not activate clipped torso surfaces when chest surfaces are hidden.
 
-### 5B — Face UV layouts
+Validation: compiled the dependency-free sources with javac --release 17
+and successfully executed AdaptiveChestGeometryTest (5,940 parameter cases),
+AdaptiveChestPhysicsTest and AdaptiveChestMeshTest (36 combinations). The
+compiled sources matched Git blob hashes. Forge build, complete
+SoftBodySmokeTest and runClient have not been executed.
 
-- [ ] Separate UV layout from geometry using explicit face, left/right and base/jacket identifiers.
-- [ ] Read the original player's skin, using bounded torso UV regions; preserve asymmetric designs.
-- [ ] Implement independent per-face mappings inspired by Wildfire's Female Gender Mod.
-- [ ] Provide a FIXED mode for conventional per-face UV mapping.
-
-### 5C — Adaptive allocation and pixel expansion
-
-- [ ] Implement ADAPTIVE mode as the default: allocate a coherent rest-space UV domain across visible Inner and Outer surfaces.
-- [ ] Keep original pattern regions intact where practical; expand boundary texels when geometry exceeds the available source region.
-- [ ] Implement EXPANSION mode prioritizing pixel density (reference: one skin texel per model pixel, 16 model pixels per block).
-- [ ] Split mesh into UV strips or cells and sample edge texel centers with nearest filtering; do not rely on unclamped UV extrapolation.
-- [ ] Handle front, top, bottom, side and visible rear portions with bounded source coordinates.
-- [ ] Preserve independent left/right patterns; never assume symmetry.
-- [ ] Reuse the original skin texture without allocating a new GPU texture in the initial implementation.
-
-### 5D — Seam continuity and overlays
-
-- [ ] Resolve UV coordinates consistently along the visible intersection seam; avoid duplicate clothing motifs and unrelated skin regions.
-- [ ] Map jacket separately, preserving alpha, visibility and the same physical deformation.
-- [ ] Cache rest-space geometry and UV data; no texture generation or UV layout rebuild per simulation frame.
-- [ ] Test seam continuity, texel density and vertex cost at XL with plain, striped, asymmetric and transparent-overlay skins.
-- [ ] Consider dynamic texture generation only if the UV-only approach cannot meet visual or performance requirements.
-
-Proposed package: client/render/uv/ (UVRegion, UVLayout, ChestUVMapper,
-AdaptiveUVAllocator, PixelExpansion, SeamUVResolver). These names are provisional.
-An original implementation is intended, not a dependency on or copy of Gender Mod.
-The reference mod uses the existing skin and per-face UV layouts; it does not
-synthesize missing skin detail. Pixel expansion similarly cannot recover artwork
-that was never present in the skin.
-
-References:
-- [GenderLayer (Forge 1.20.1)](https://github.com/FemaleGenderMod/FemaleGenderMod/blob/forge-1.20.1/src/main/java/com/wildfire/render/GenderLayer.java)
-- [WildfireModelRenderer (Forge 1.20.1)](https://github.com/FemaleGenderMod/FemaleGenderMod/blob/forge-1.20.1/src/main/java/com/wildfire/render/WildfireModelRenderer.java)
-- [UV layout configuration (multiloader)](https://github.com/FemaleGenderMod/FemaleGenderMod/blob/multiloader/common/src/main/java/com/wildfire/common/config/UVs.java)
+Reference approach: original implementation inspired by per-face UV mapping
+in [Gender Mod 1.20.1](https://github.com/FemaleGenderMod/FemaleGenderMod/blob/forge-1.20.1/src/main/java/com/wildfire/render/WildfireModelRenderer.java)
+and its [UV layout configuration](https://github.com/FemaleGenderMod/FemaleGenderMod/blob/multiloader/common/src/main/java/com/wildfire/common/config/UVs.java).
+No source copied and no mod dependency. Missing skin artwork cannot be recovered.
 
 ## Phase 6 — Configuration & UI
 

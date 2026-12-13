@@ -34,6 +34,7 @@ public final class SoftBodySmokeTest {
         RotatedCuboidTest.run();
         AdaptiveChestGeometryTest.run();
         AdaptiveChestPhysicsTest.run();
+        AdaptiveChestMeshTest.run();
         adaptiveChest();
         configuration();
         jointAndRegionalMotion();
