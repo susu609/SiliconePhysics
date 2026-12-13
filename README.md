@@ -4,13 +4,25 @@ Experimental adaptive client-side soft-body physics for Minecraft Forge 1.20.1 (
 
 ## Development
 
-- Windows: `gradlew.bat build softBodySmokeTest`
-- Linux/macOS: `./gradlew build softBodySmokeTest`
-- Run `gradlew.bat runClient`, create a world, press F5, walk, jump and stop to inspect the local-player preview.
-- Development runs set `-Dsiliconephysics.playerPreview=true`; packaged runs are opt-in with the same JVM property.
+- Windows: `gradlew.bat build`
+- Linux/macOS: `./gradlew build`
+- The standard build runs the standalone `softBodySmokeTest`.
+- Run `gradlew.bat runClient`, create a world, press F5, then walk, jump and stop to inspect the local-player preview.
+- Press F8 in game to open the configuration screen. Apply saves and activates changes without restarting. Close discards unapplied edits.
+- Settings are stored in `config/siliconephysics-client.toml` on Apply. Development JVM flags enable physics and chest preview on first use; packaged runs default to disabled until enabled in configuration.
 
-The preview is not validated in Minecraft yet. Only third-person local-player base body and basic outer skin are targeted. Armor, held items, first person, full world-space collision and automatic joint inference remain out of scope. See docs/design.md.
+## Configuration
+
+Eight tabs: General, Material, Geometry, Body, Motion, Collision, Performance and Debug. The screen has vanilla sliders, toggles, page navigation, per-tab reset, Defaults, Revert and Apply. Unsupported features are disabled and labelled Planned; adaptive lattice and normal recalculation are fixed on.
+
+Material, geometry, chest profile and solver settings rebuild the template on the next render. Motion, gravity, skin visibility, armor visibility and debug controls take effect without rebuilding. The screen does not pause the game. On sufficiently large GUI scales the schematic reflects draft geometry; it is not a separate simulated 3D entity.
+
+The Debug tab controls the actual third-person wireframe, node markers, stretch edges and pose targets. Metrics HUD reports node/constraint counts, volume ratio, strain, pose error and elapsed simulation update time (not GPU time or individual substep time).
 
 ## Adaptive chest preview
 
-The optional original `BreastModelBox` generates two torso-relative solids using normalized width, height, depth, top offset and gap. Front direction is explicit. Each solid uses its own volume lattice; rear nodes attach to trilinear torso surface weights using XPBD constraints. UVs are projected from the existing front texture; side textures are stretched, and the jacket reuses the same nodes. Development enables `-Dsiliconephysics.chestPreview=true`; packaged runs require it together with `-Dsiliconephysics.playerPreview=true`. The current player adapter uses negative Z as front and hides added surfaces with chest armor; the extra solids remain simulated. This is not an adapter for Wildfire's mod. No code from that mod is copied. Appearance, seams, armor clipping, self-collision and Forge runtime compatibility are not validated. Geometry and recovery assertions are included in the smoke test, but the test has not been executed.
+The original `BreastModelBox` generates torso-relative solids with adjustable proportional width, height, depth, top offset, gap and front direction. The rear nodes attach to the torso lattice; skin overlays share physical nodes. Chest armor can hide the additional mesh while its physical nodes remain active. Side UV stretching, seams, armor clipping and self-collision remain limitations. This is not a compatibility adapter for Wildfire's mod.
+
+## Validation
+
+The earlier solver and adaptive geometry smoke test passed on the user's Windows development machine. The configuration update adds new assertions but has not been rebuilt or launched in Minecraft. See docs/design.md.
