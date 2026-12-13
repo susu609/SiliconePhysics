@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "siliconephysics.refmap.json",
   "client": [
-    "client.LivingEntityRendererMixin"
+    "client.LivingEntityRendererMixin",
+    "client.PlayerModelMixin"
   ],
   "injectors": {
     "defaultRequire": 1
