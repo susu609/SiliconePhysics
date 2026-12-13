@@ -28,13 +28,10 @@ public final class SoftBodyConfigScreen extends Screen {
     private record Planned(Tab tab,String name){}
     private static final List<Planned> PLANNED=List.of(
         new Planned(Tab.GENERAL,"Other entities"),
-        new Planned(Tab.MATERIAL,"Joint compliance"),
         new Planned(Tab.GEOMETRY,"Adaptive lattice (always on)"),
         new Planned(Tab.GEOMETRY,"Recalculate normals (always on)"),
         new Planned(Tab.MOTION,"Rotation response"),
         new Planned(Tab.MOTION,"Landing impulse"),
-        new Planned(Tab.MOTION,"Walking response"),
-        new Planned(Tab.MOTION,"Separate inertia control"),
         new Planned(Tab.COLLISION,"World collision"),
         new Planned(Tab.COLLISION,"Self-collision"),
         new Planned(Tab.COLLISION,"Armor resistance"),
