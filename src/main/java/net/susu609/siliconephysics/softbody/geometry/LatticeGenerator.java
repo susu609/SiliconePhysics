@@ -8,15 +8,23 @@ public final class LatticeGenerator {
         public int index(int x,int y,int z){return start+(z*ny+y)*nx+x;}
     }
     public record Result(SoftBodyTemplate template,Map<String,Grid> grids) {}
-    private static int count(double length,double spacing){return Math.max(2,(int)Math.ceil(length/spacing)+1);}
+    public record Region(SoftBodyMaterial material,int minimumAxisNodes){
+        public Region { if(minimumAxisNodes<2||minimumAxisNodes>3)throw new IllegalArgumentException("minimum axis nodes"); }
+    }
+    private static int count(double length,double spacing,int min){return Math.max(min,(int)Math.ceil(length/spacing)+1);}
     public Result generate(ModelGeometry geometry,SoftBodyMaterial material,SoftBodySettings settings) {
+        return generate(geometry,material,settings,Map.of());
+    }
+    public Result generate(ModelGeometry geometry,SoftBodyMaterial material,SoftBodySettings settings,Map<String,Region> regions) {
         var kinds=new GeometryClassifier().classify(geometry);
         var cubes=geometry.cubes().stream().filter(c->kinds.get(c.id())==GeometryClassifier.Kind.SOLID).toList();
-        if(cubes.isEmpty()||(long)cubes.size()*8>settings.maxNodes()) throw new IllegalArgumentException("unsupported node budget");
+        long minimum=0;
+        for(var c:cubes){int n=regions.getOrDefault(c.id(),new Region(material,2)).minimumAxisNodes();minimum+=(long)n*n*n;}
+        if(cubes.isEmpty()||minimum>settings.maxNodes()) throw new IllegalArgumentException("unsupported node budget");
         double spacing=settings.nodeSpacing();
         while(true) {
             double total=0;
-            for(var c:cubes){Vec3 v=c.size();total+=(double)count(v.x(),spacing)*count(v.y(),spacing)*count(v.z(),spacing);}
+            for(var c:cubes){Vec3 v=c.size();int min=regions.getOrDefault(c.id(),new Region(material,2)).minimumAxisNodes();total+=(double)count(v.x(),spacing,min)*count(v.y(),spacing,min)*count(v.z(),spacing,min);}
             if(total<=settings.maxNodes()) break;
             spacing*=1.25;
         }
@@ -24,7 +32,9 @@ public final class LatticeGenerator {
         Map<String,Grid> grids=new LinkedHashMap<>();
         for(var cube:cubes) {
             Vec3 size=cube.size();
-            int nx=count(size.x(),spacing),ny=count(size.y(),spacing),nz=count(size.z(),spacing),start=nodes.size();
+            Region region=regions.getOrDefault(cube.id(),new Region(material,2));
+            SoftBodyMaterial local=region.material();int min=region.minimumAxisNodes();
+            int nx=count(size.x(),spacing,min),ny=count(size.y(),spacing,min),nz=count(size.z(),spacing,min),start=nodes.size();
             Grid g=new Grid(cube.id(),start,nx,ny,nz); grids.put(cube.id(),g);
             Vec3[] points=new Vec3[nx*ny*nz];
             for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++)
@@ -37,18 +47,18 @@ public final class LatticeGenerator {
                 tets.addAll(List.of(new int[]{a,b,d,i},new int[]{a,d,c,i},new int[]{a,c,h,i},
                     new int[]{a,h,e,i},new int[]{a,e,f,i},new int[]{a,f,b,i}));
             }
-            double[] masses=MassDistributor.distribute(points,tets.toArray(int[][]::new),material.density());
+            double[] masses=MassDistributor.distribute(points,tets.toArray(int[][]::new),local.density());
             for(int i=0;i<points.length;i++){
-                nodes.add(new SoftBodyTemplate.Node(cube.part(),points[i],masses[i]));
-                constraints.add(new PoseConstraint(start+i,material.poseCompliance()));
+                nodes.add(new SoftBodyTemplate.Node(cube.part(),points[i],masses[i],local.damping()));
+                constraints.add(new PoseConstraint(start+i,local.poseCompliance()));
             }
             Set<Long> edges=new HashSet<>();
             for(int[] t:tets){
                 double volume=VolumeConstraint.signedVolume(points[t[0]],points[t[1]],points[t[2]],points[t[3]]);
-                constraints.add(new VolumeConstraint(start+t[0],start+t[1],start+t[2],start+t[3],volume,material.volumeCompliance()));
+                constraints.add(new VolumeConstraint(start+t[0],start+t[1],start+t[2],start+t[3],volume,local.volumeCompliance()));
                 for(int u=0;u<4;u++)for(int v=u+1;v<4;v++){
                     int a=Math.min(t[u],t[v]),b=Math.max(t[u],t[v]);
-                    if(edges.add(((long)a<<32)|b)) constraints.add(new StretchConstraint(start+a,start+b,points[a].sub(points[b]).length(),material.stretchCompliance()));
+                    if(edges.add(((long)a<<32)|b)) constraints.add(new StretchConstraint(start+a,start+b,points[a].sub(points[b]).length(),local.stretchCompliance()));
                 }
             }
         }
