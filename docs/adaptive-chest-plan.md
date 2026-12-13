@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Phase 3 offline SVG preview and Phase 4 isolated physics preparation implemented; Phase 4 test execution, visual approval and Forge integration remain pending.
+Status: Phases 1–4 foundations implemented; Phase 4 standalone Java regression tests passed. Phase 3 visual approval, Forge validation, and runtime mesh/UV integration remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -104,7 +104,8 @@ Gradle/Forge build and runClient were not executed.
 - [x] Use stiffer Inner material (one quarter chest stretch/pose compliance) and attenuated regional response; expose side/depth response metadata.
 - [x] Respect the existing node budget with Outer-only and base-only fallback; reject nonviable tiny segments.
 - [x] Add regression tests for rest, union mass, seams, motion and budget fallback.
-- [ ] Execute and validate Phase 4 regression tests, including extreme profiles and deformed seam behavior.
+- [x] Execute the standalone Phase 4 regression tests and measure loaded seam behavior for the reference profiles.
+- [ ] Validate more extreme profiles under dynamic load and verify the Forge build.
 - [ ] Connect the new prepared lattice to PlayerSoftBodyPreview only once Phase 5 mesh/UV is ready.
 
 AdaptiveChestPhysics is an isolated preparation API, not active in Minecraft.
@@ -115,6 +116,33 @@ constraints or account for intersections with other vanilla limbs. Attachments
 sample the intersection centroid and interior points toward prism vertices,
 not just a line. XPBDSolver and SimulationClock remain unchanged. This is not
 collision or a welded mesh. Visual approval of Phase 3 still remains pending.
+
+
+### Phase 4 validation (offline)
+
+Compiled the committed pure Java source subset with javac --release 17 and
+verified its source blob hashes against commit bff29104c18e2252bdf8b23f0b2967dac4eb36ff.
+AdaptiveChestPhysicsTest and AdaptiveChestGeometryTest passed: 14 physics
+profiles, three full-body budget checks, and 5,940 geometry cases. A separate
+measurement harness prepared 432 combinations of Size, angles, overlap and
+front direction for the reference torso; no fallback occurred. Four loaded
+reference cases (180% and 300%, both front directions, 128-node budget,
+120 Hz, four iterations, 120 forcing steps and 240 recovery steps) gave:
+
+| Metric | Worst observed |
+| --- | ---: |
+| Seam displacement error | 0.001093011 blocks |
+| Absolute stretch strain | 0.016693605 |
+| Relative total tetrahedral volume error | 0.000699967 |
+| Final pose error | 0.000095477 blocks |
+
+Each loaded case used 94 nodes, 661 constraints, and 36 seam sample pairs.
+These are offline measurements for the reference torso only, not performance
+or visual results for a full player. The tetrahedral volume measure is not
+the deformed union volume. Inner motion gain is 35% of Outer; inner stretch
+and pose compliance are 25% of Outer. Seam samples are the centroid plus
+unique points toward intersection vertices (not a fixed nine-point limit).
+The full Gradle build, full smoke suite and Minecraft runClient were not run.
 
 ## Phase 5 — Surface Mesh & Adaptive UV Mapping
 
