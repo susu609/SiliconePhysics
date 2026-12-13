@@ -29,7 +29,7 @@ public final class SoftBodyDebugOverlay {
             String.format(Locale.ROOT,"Volume: %.2f%%",m.volumeRatio()*100),
             String.format(Locale.ROOT,"Max strain: %.2f%%",m.maxStrain()*100),
             String.format(Locale.ROOT,"Pose error: %.4f b",m.maxPoseError()),
-            String.format(Locale.ROOT,"Step time: %.2f ms",snapshot.get().solverMillis()),
+            String.format(Locale.ROOT,"Update: %.2f ms",snapshot.get().solverMillis()),
             "Solver: "+config.get(Option.HZ)+" Hz",
             "F8: Config"
         };
