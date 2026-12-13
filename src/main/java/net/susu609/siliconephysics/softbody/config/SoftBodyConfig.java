@@ -3,6 +3,8 @@ package net.susu609.siliconephysics.softbody.config;
 import java.util.*;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.client.render.BreastModelBox;
+import net.susu609.siliconephysics.softbody.geometry.AdaptiveChestProfile;
+import net.susu609.siliconephysics.softbody.client.render.uv.ChestUVMapper;
 
 /** A detached configuration snapshot. All UI values are integers in explicit display units. */
 public final class SoftBodyConfig {
@@ -24,11 +26,20 @@ public final class SoftBodyConfig {
         DAMPING(Tab.MATERIAL,"Damping","/s",0,250,5,70),
         NODE(Tab.GEOMETRY,"Node spacing","px",1,8,1,4),
         MESH(Tab.GEOMETRY,"Mesh spacing","px",1,4,1,2),
+        ADAPTIVE_CHEST(Tab.BODY,"Adaptive chest",1),
+        CHEST_SIZE(Tab.BODY,"Size","%",0,300,1,100),
+        INNER_THRESHOLD(Tab.BODY,"Inner threshold","%",80,200,5,100),
+        INNER_TILT(Tab.BODY,"Inner tilt","deg",200,700,25,575),
+        OUTER_TILT(Tab.BODY,"Outer tilt","deg",0,450,25,200),
+        EDGE_OVERLAP(Tab.BODY,"Edge overlap","%",10,70,5,25),
+        OUTER_GAP(Tab.BODY,"Outer gap","px",0,100,5,25),
+        INNER_GAP(Tab.BODY,"Inner gap","px",0,50,5,10),
+        TEXTURE_MODE(Tab.BODY,"Texture mode","",0,2,1,1),
         WIDTH(Tab.BODY,"Width","%",10,47,1,40),
         HEIGHT(Tab.BODY,"Height","%",10,88,1,34),
         DEPTH(Tab.BODY,"Depth","%",5,100,1,55),
         TOP(Tab.BODY,"Top offset","%",0,66,1,12),
-        GAP(Tab.BODY,"Center gap","%",0,20,1,6),
+        GAP(Tab.BODY,"Legacy center gap","%",0,20,1,6),
         FRONT(Tab.BODY,"Positive Z front",0),
         MOTION(Tab.MOTION,"Motion intensity","%",0,200,5,100),
         CHEST_MOTION(Tab.MOTION,"Chest inertia","%",0,300,5,200),
@@ -65,6 +76,9 @@ public final class SoftBodyConfig {
         public String display(int n){
             if(this==FRONT)return n==1?"+Z":"-Z";
             if(toggle)return n==1?"ON":"OFF";
+            if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";default->throw new IllegalArgumentException("texture mode");};
+            if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
+            if(this==INNER_GAP||this==OUTER_GAP)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
             if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             return n+(unit.isEmpty()?"":" "+unit);
         }
@@ -80,6 +94,7 @@ public final class SoftBodyConfig {
             case WIDTH -> Math.min(o.max,(100-get(Option.GAP))/2);
             case GAP -> Math.min(o.max,100-2*get(Option.WIDTH));
             case HEIGHT -> Math.min(o.max,100-get(Option.TOP));
+            case INNER_GAP -> Math.min(o.max,get(Option.OUTER_GAP));
             case TOP -> Math.min(o.max,100-get(Option.HEIGHT));
             default -> o.max;
         };
@@ -88,6 +103,17 @@ public final class SoftBodyConfig {
         int bounded=Math.max(o.min,Math.min(o.max,n));
         int snapped=o.min+(int)Math.round((bounded-(double)o.min)/o.step)*o.step;
         values.put(o,Math.max(o.min,Math.min(upper(o),snapped)));
+        if(o==Option.OUTER_GAP&&get(Option.INNER_GAP)>get(o))values.put(Option.INNER_GAP,get(o));
+    }
+    /** Load integer scalars from an existing file. Missing adaptive toggle means legacy geometry. */
+    public static SoftBodyConfig fromSavedValues(Map<String,Integer> parsed){
+        SoftBodyConfig result=new SoftBodyConfig();
+        result.set(Option.WIDTH,Option.WIDTH.min);result.set(Option.HEIGHT,Option.HEIGHT.min);
+        for(var option:Option.values())if(option!=Option.WIDTH&&option!=Option.HEIGHT)
+            result.set(option,parsed.getOrDefault(option.key(),option==Option.ADAPTIVE_CHEST?0:option.initial));
+        for(var option:List.of(Option.WIDTH,Option.HEIGHT))
+            result.set(option,parsed.getOrDefault(option.key(),option.initial));
+        return result;
     }
     public void reset(Tab tab){
         // Reset coupled proportions atomically.
@@ -111,6 +137,19 @@ public final class SoftBodyConfig {
     public BreastModelBox.Profile profile(){
         return new BreastModelBox.Profile(get(Option.WIDTH)/100.0,get(Option.HEIGHT)/100.0,
             get(Option.DEPTH)/100.0,get(Option.TOP)/100.0,get(Option.GAP)/100.0);
+    }
+    public AdaptiveChestProfile adaptiveProfile(){
+        return new AdaptiveChestProfile(get(Option.CHEST_SIZE),get(Option.INNER_THRESHOLD),
+            get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
+            get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0);
+    }
+    public ChestUVMapper.Mode textureMode(){
+        return switch(get(Option.TEXTURE_MODE)){
+            case 0->ChestUVMapper.Mode.FIXED;
+            case 1->ChestUVMapper.Mode.ADAPTIVE;
+            case 2->ChestUVMapper.Mode.EXPANSION;
+            default->throw new IllegalArgumentException("texture mode");
+        };
     }
     public BreastModelBox.Front front(){return on(Option.FRONT)?BreastModelBox.Front.POSITIVE_Z:BreastModelBox.Front.NEGATIVE_Z;}
     public boolean sameTemplate(SoftBodyConfig other){

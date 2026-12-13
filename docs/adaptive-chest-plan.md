@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–5 foundation implemented; standalone geometry, overlap physics and mesh/UV regression tests passed. Visual approval, runtime integration and Forge validation remain pending.
+Status: Phases 1–6 implemented; standalone configuration, geometry, physics and mesh regressions passed. Experimental adaptive player rendering and staged F8 controls are wired, but Forge/runtime verification and visual approval remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -106,9 +106,9 @@ Gradle/Forge build and runClient were not executed.
 - [x] Add regression tests for rest, union mass, seams, motion and budget fallback.
 - [x] Execute the standalone Phase 4 regression tests and measure loaded seam behavior for the reference profiles.
 - [ ] Validate more extreme profiles under dynamic load and verify the Forge build.
-- [ ] Connect the new prepared lattice to PlayerSoftBodyPreview only once Phase 5 mesh/UV is ready.
+- [x] Connect the new prepared lattice to PlayerSoftBodyPreview behind the adaptive configuration toggle.
 
-AdaptiveChestPhysics is an isolated preparation API, not active in Minecraft.
+AdaptiveChestPhysics was implemented as an isolated preparation API in Phase 4; Phase 6 wires it into the experimental player renderer.
 Shared volumes are exact for the current X-rotated torso/segments topology
 (at most three solids overlap); per-cube mass scaling is an approximation to
 local density distribution. It does not remove overlapping tetrahedral volume
@@ -157,7 +157,7 @@ The full Gradle build, full smoke suite and Minecraft runClient were not run.
 - [x] Add offline regression tests for both front directions, multiple sizes/modes, bounded UVs, exterior surface area and seam UVs.
 - [x] Execute standalone mesh regression tests across 36 size/front/mode combinations.
 - [ ] Verify actual asymmetric/transparent skins in game.
-- [ ] Integrate with PlayerSoftBodyPreview and cache by applied profile, with complete torso/jacket fallback when chest is hidden.
+- [x] Integrate with PlayerSoftBodyPreview and cache by applied profile, with complete torso/jacket fallback when chest is hidden.
 - [ ] Verify deformed seam continuity, lighting, winding, z-fighting and vertex cost.
 - [ ] Consider a dynamic texture only if the UV-only approach is insufficient.
 
@@ -189,30 +189,52 @@ No source copied and no mod dependency. Missing skin artwork cannot be recovered
 
 ## Phase 6 — Configuration & UI
 
-- [ ] Add staged F8 Body controls for Size, Inner threshold, independent tilts/gaps and edge overlap.
-- [ ] Retain existing Width, Height, Depth, Top offset and front direction controls.
-- [ ] Add texture mode and adaptive pixel expansion options; preserve jacket visibility.
-- [ ] Use the same geometry generator for the F8 preview; show invalid profiles and safe fallback.
-- [ ] Validate coupled fields and migrate existing config defaults safely; retain Apply, Revert and Defaults.
-- [ ] Rebuild geometry/UV templates only after relevant applied changes, not while dragging sliders or every frame.
+- [x] Add staged F8 Body controls for Adaptive Chest, Size, Inner threshold, independent tilts/gaps and edge overlap.
+- [x] Retain existing Width, Height, Depth, Top offset, legacy gap and front direction controls.
+- [x] Add a Fixed/Adaptive/Expansion texture mode cycle; retain live jacket visibility.
+- [x] Display front and side reference projections from the same adaptive geometry generator, with a geometry-fallback indicator.
+- [x] Validate coupled gap fields and preserve legacy configurations; retain Apply, Revert and Defaults.
+- [x] Rebuild runtime geometry/UV templates only after relevant applied changes, not while dragging sliders or every frame.
+- [x] Add runtime preparation using AdaptiveChestPhysics and AdaptiveChestMesh, retaining limb joints, held item bindings and animation response.
+- [x] Keep uncut torso/jacket surfaces for armor hiding and fall back to the legacy preparation path on adaptive preparation errors.
+- [x] Execute the standalone configuration and reference-preview regression tests.
+- [ ] Validate Forge compilation, F8 behavior and the actual Minecraft render.
 
-Initial tuning proposals (subject to Phase 3 approval):
+Existing TOML files without adaptive_chest retain legacy geometry. Fresh defaults
+enable adaptive geometry, but the overall physics/chest enable flags still
+control activation. To migrate an existing profile, enable Adaptive chest in
+F8 > Body and Apply. Defaults / Reset Body use the new adaptive defaults.
+Size 0 disables chest geometry in adaptive mode. The legacy proportional gap
+remains a legacy setting; adaptive gaps are in model pixels and the Inner
+gap cannot exceed Outer gap. The preview uses the same reference torso and
+geometry generator but not the runtime lattice, clipping or UVs.
 
 | Setting | Default | Range |
 | --- | --- | --- |
+| Adaptive chest | On for fresh config | Off / On |
 | Size | 100% | 0–300% |
 | Inner threshold | 100% | 80–200% |
 | Inner tilt | 57.5 degrees | 20–70 degrees |
 | Outer tilt | 20 degrees | 0–45 degrees |
 | Edge overlap | 25% | 10–70% |
-| Inner gap | 0.1 model px | 0–0.5 model px |
+| Inner gap | 0.10 model px | 0–0.50 model px |
 | Outer gap | 0.25 model px | 0–1 model px |
-| Automatic edge alignment | On | Always on |
-| Texture mode | ADAPTIVE | FIXED / ADAPTIVE / EXPANSION |
+| Texture mode | Adaptive | Fixed / Adaptive / Expansion |
 
-Gap settings must be validated together with actual segment widths and torso
-proportions. Keep the existing proportional profile controls; decide migration
-semantics explicitly rather than silently overriding saved values.
+Runtime preparation reuses captured skin UVs and the existing template cache.
+Adaptive seams are not welded after deformation. Armor hiding selects the
+uncut torso/jacket on the same physics lattice (chest nodes remain simulated).
+Preparation errors are logged and fall back to legacy chest proportions;
+Size 0 is respected. Any unrecoverable renderer error retains vanilla fallback.
+The new runtime path is experimental; no new Minecraft build/run result is
+claimed. Configuration changes and preview geometry remain client-only.
+
+Validation: compiled the dependency-free source subset with javac --release 17.
+AdaptiveChestConfigTest, AdaptiveChestGeometryTest (5,940 cases),
+AdaptiveChestPhysicsTest and AdaptiveChestMeshTest passed. The four locally
+added/copied configuration, geometry-panel, legacy box and configuration-test
+sources match the draft Git blob hashes. Minecraft-dependent renderer, screen
+and config-manager integration have not been compiled or executed here.
 
 ## Phase 7 — Validation & Balancing
 

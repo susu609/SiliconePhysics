@@ -24,6 +24,8 @@ public final class SoftBodyConfigScreen extends Screen {
     private Button apply,revert;
     private final Map<Option,Slider> sliders=new EnumMap<>(Option.class);
     private String status="";
+    private SoftBodyConfig previewSnapshot;
+    private ChestGeometryPanel.Preview adaptivePreview;
     private static final int ROW=24;
     private record Planned(Tab tab,String name){}
     private static final List<Planned> PLANNED=List.of(
@@ -68,7 +70,11 @@ public final class SoftBodyConfigScreen extends Screen {
         for(int i=page*pageSize;i<Math.min(rows,(page+1)*pageSize);i++){
             if(i<options.size()){
                 Option o=options.get(i);
-                if(o.toggle){
+                if(o==Option.TEXTURE_MODE){
+                    Button b=Button.builder(message(o),btn->{draft.set(o,(draft.get(o)+1)%3);btn.setMessage(message(o));changed();})
+                        .bounds(settingsX,y,settingsWidth,20).build();
+                    addRenderableWidget(b);
+                }else if(o.toggle){
                     Button b=Button.builder(message(o),btn->{
                         draft.set(o,draft.on(o)?0:1);
                         btn.setMessage(message(o));changed();
@@ -143,6 +149,7 @@ public final class SoftBodyConfigScreen extends Screen {
         int x=left+panelWidth-previewWidth-6,y=top+28;
         g.fill(x,y,x+previewWidth,y+Math.min(panelHeight-88,184),0xB0111418);
         g.drawCenteredString(font,"MODEL PREVIEW",x+previewWidth/2,y+5,0xCCD9E4);
+        if(draft.on(Option.ADAPTIVE_CHEST)){drawAdaptivePreview(g,x,y);return;}
         int cx=x+previewWidth/2,py=y+22;
         int c=draft.on(Option.ENABLED)?0xFF647C90:0xFF52555A;
         g.fill(cx-14,py,cx+14,py+28,c);
@@ -164,6 +171,56 @@ public final class SoftBodyConfigScreen extends Screen {
         }
         g.drawCenteredString(font,"Schematic",cx,py+117,0x9CA7B1);
         g.drawCenteredString(font,draft.get(Option.HZ)+" Hz / "+draft.get(Option.MAX_NODES)+" nodes",cx,py+130,0xBFC7CD);
+    }
+    private void drawAdaptivePreview(GuiGraphics g,int x,int y){
+        if(previewSnapshot==null||!draft.equals(previewSnapshot)){
+            previewSnapshot=new SoftBodyConfig(draft);
+            try{adaptivePreview=ChestGeometryPanel.create(draft);}
+            catch(RuntimeException ex){adaptivePreview=null;}
+        }
+        int cx=x+previewWidth/2;
+        if(adaptivePreview==null){g.drawCenteredString(font,"Invalid geometry",cx,y+32,0xFFB277);return;}
+        int w=(previewWidth-8)/2;
+        int h=Math.min(118,panelHeight-140);
+        double scale=Math.min(projectionScale(adaptivePreview.front(),w,h),projectionScale(adaptivePreview.side(),w,h));
+        drawProjection(g,adaptivePreview.front(),x+2,y+22,w,h,scale);
+        drawProjection(g,adaptivePreview.side(),x+w+6,y+22,w,h,scale);
+        g.drawCenteredString(font,"Front",x+2+w/2,y+24+h,0xBFC7CD);
+        g.drawCenteredString(font,"Side",x+w+6+w/2,y+24+h,0xBFC7CD);
+        g.drawCenteredString(font,adaptivePreview.status(),cx,y+36+h,0xBFC7CD);
+        g.drawCenteredString(font,"Rest geometry",cx,y+48+h,0x9CA7B1);
+    }
+    private record Bounds(double minX,double maxX,double minY,double maxY){}
+    private static Bounds bounds(List<ChestGeometryPanel.Shape> shapes){
+        var p=shapes.stream().flatMap(s->s.points().stream()).toList();
+        return new Bounds(p.stream().mapToDouble(ChestGeometryPanel.Point::x).min().orElseThrow(),
+            p.stream().mapToDouble(ChestGeometryPanel.Point::x).max().orElseThrow(),
+            p.stream().mapToDouble(ChestGeometryPanel.Point::y).min().orElseThrow(),
+            p.stream().mapToDouble(ChestGeometryPanel.Point::y).max().orElseThrow());
+    }
+    private static double projectionScale(List<ChestGeometryPanel.Shape> shapes,int w,int h){
+        Bounds b=bounds(shapes);return Math.min((w-4)/Math.max(.01,b.maxX()-b.minX()),(h-4)/Math.max(.01,b.maxY()-b.minY()));
+    }
+    private static void drawProjection(GuiGraphics g,List<ChestGeometryPanel.Shape> shapes,int x,int y,int w,int h,double scale){
+        Bounds b=bounds(shapes);double ox=x+w/2.0-(b.minX()+b.maxX())*.5*scale,oy=y+2-b.minY()*scale;
+        for(var shape:shapes){
+            var p=shape.points();
+            // Small scanline rasterizer for convex projected cuboids, no custom shader needed.
+            for(int row=y;row<y+h;row++){
+                double yy=(row+.5-oy)/scale;double lo=Double.POSITIVE_INFINITY,hi=Double.NEGATIVE_INFINITY;
+                for(int i=0;i<p.size();i++){
+                    var a=p.get(i);var c=p.get((i+1)%p.size());
+                    if((a.y()<=yy&&c.y()>yy)||(c.y()<=yy&&a.y()>yy)){
+                        double xx=a.x()+(c.x()-a.x())*(yy-a.y())/(c.y()-a.y());
+                        lo=Math.min(lo,xx);hi=Math.max(hi,xx);
+                    }
+                }
+                if(lo<hi){
+                    int l=Math.max(x,(int)Math.floor(ox+lo*scale)),r=Math.min(x+w,(int)Math.ceil(ox+hi*scale));
+                    if(l<r)g.fill(l,row,r,row+1,shape.color());
+                }
+            }
+        }
     }
     private final class Slider extends AbstractSliderButton{
         private final Option option;

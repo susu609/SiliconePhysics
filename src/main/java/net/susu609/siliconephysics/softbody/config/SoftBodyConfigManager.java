@@ -33,18 +33,13 @@ public final class SoftBodyConfigManager {
                 try{parsed.put(text.substring(0,split).trim(),Integer.parseInt(text.substring(split+1).trim()));}
                 catch(NumberFormatException ignored){}
             }
-            // Read coupled fields against their minimums first, so valid saved values round-trip.
-            result.set(Option.WIDTH,Option.WIDTH.min);result.set(Option.HEIGHT,Option.HEIGHT.min);
-            for(var option:Option.values())if(option!=Option.WIDTH&&option!=Option.HEIGHT)
-                result.set(option,parsed.getOrDefault(option.key(),option.initial));
-            for(var option:List.of(Option.WIDTH,Option.HEIGHT))
-                result.set(option,parsed.getOrDefault(option.key(),option.initial));
+            result=SoftBodyConfig.fromSavedValues(parsed);
         }catch(IOException e){com.mojang.logging.LogUtils.getLogger().warn("Could not read SiliconePhysics config",e);}
         return result;
     }
     public static void apply(SoftBodyConfig draft)throws IOException{
         SoftBodyConfig next=new SoftBodyConfig(draft),previous=current();
-        next.profile();next.material();next.settings();
+        next.profile();next.adaptiveProfile();next.textureMode();next.material();next.settings();
         Path file=path();Files.createDirectories(file.getParent());
         StringBuilder data=new StringBuilder("# SiliconePhysics client configuration\n# Toggles: 0 = off, 1 = on\n");
         for(var option:Option.values())data.append(option.key()).append(" = ").append(next.get(option)).append('\n');

@@ -30,6 +30,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.util.Mth;
 import net.susu609.siliconephysics.softbody.geometry.*;
 import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
+import net.susu609.siliconephysics.softbody.client.render.uv.SkinUVLayout;
 import java.util.*;
 import java.util.function.Function;
 
@@ -42,8 +43,12 @@ public final class PlayerSoftBodyPreview {
     private static final MeshDeformer DEFORMER=new MeshDeformer();
     private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
     private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
-    private record Surface(String part,Quad quad,double offset,boolean chest){}
-    private record ChestNode(int id,boolean left,double response){}
+    private record Surface(String part,Quad quad,double offset,boolean chest,boolean coveredOnly){
+        Surface(String part,Quad quad,double offset,boolean chest){this(part,quad,offset,chest,false);}
+    }
+    private record ChestNode(int id,boolean left,double response,double regionalGain){
+        ChestNode(int id,boolean left,double response){this(id,left,response,1);}
+    }
     private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes){}
     private static UUID current;
     private static Object level;
@@ -81,17 +86,37 @@ public final class PlayerSoftBodyPreview {
             .rotateZYX(pose.zRot,pose.yRot,pose.xRot);
     }
     private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config){
+        if(config.on(Option.CHEST)&&config.on(Option.ADAPTIVE_CHEST)){
+            try{return prepare(model,config,true);}
+            catch(RuntimeException ex){
+                com.mojang.logging.LogUtils.getLogger().warn("Adaptive chest preparation failed; using legacy chest",ex);
+            }
+        }
+        return prepare(model,config,false);
+    }
+    private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config,boolean adaptive){
         var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
         List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
         var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
-        List<BreastModelBox> chest=config.on(Option.CHEST)&&torso!=null
+        List<BreastModelBox> chest=!adaptive&&config.on(Option.CHEST)&&torso!=null
+            &&(!config.on(Option.ADAPTIVE_CHEST)||config.get(Option.CHEST_SIZE)>0)
             ?BreastModelBox.fit(torso,config.front(),config.profile()):List.of();
         Map<String,LatticeGenerator.Region> regions=new HashMap<>();
         for(var box:chest){
             solids.add(box.cube());
             regions.put(box.cube().id(),new LatticeGenerator.Region(config.chestMaterial(),3));
         }
-        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings(),regions);
+        AdaptiveChestPhysics.Result adaptivePhysics=null;
+        LatticeGenerator.Result generated;
+        if(adaptive&&torso!=null){
+            var p=config.profile();
+            adaptivePhysics=AdaptiveChestPhysics.prepare(base.geometry(),torso,config.on(Option.FRONT),
+                p.width(),p.height(),p.depth(),p.top(),config.adaptiveProfile(),
+                config.material(),config.chestMaterial(),config.settings(),config.get(Option.ATTACHMENT)*1e-9);
+            generated=new LatticeGenerator.Result(adaptivePhysics.template(),adaptivePhysics.grids());
+            if(adaptivePhysics.fallback()!=AdaptiveChestPhysics.Fallback.NONE)
+                com.mojang.logging.LogUtils.getLogger().warn("Adaptive chest geometry fallback: {}",adaptivePhysics.fallback());
+        }else generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings(),regions);
         List<ChestNode> chestNodes=new ArrayList<>();
         List<Constraint> constraints=new ArrayList<>(generated.template().constraints());
         Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
@@ -137,6 +162,26 @@ public final class PlayerSoftBodyPreview {
                 double offset=Math.max(0,(garment.size().x()-torso.size().x())/2);
                 addFaces(config,surfaces,garment.part(),box.cube(),box.faces(overlay.faces().get(garment.id())),own,offset,true);
             }
+        }
+        if(adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty()){
+            var skin=SkinUVLayout.capture(SkinUVLayout.Layer.BASE,base.faces().get(torso.id()));
+            var garment=overlay.geometry().cubes().stream().filter(c->c.part().equals("jacket")).findFirst().orElse(null);
+            var jacket=garment==null?null:SkinUVLayout.capture(SkinUVLayout.Layer.JACKET,overlay.faces().get(garment.id()));
+            var mesh=AdaptiveChestMesh.build(torso,adaptivePhysics.segments(),generated.grids(),skin,jacket,
+                config.on(Option.FRONT),config.textureMode(),config.settings().meshSpacing());
+            // Retain an uncut torso and jacket for armor hiding. Both paths share the same lattice.
+            for(int i=0;i<surfaces.size();i++){
+                Surface s=surfaces.get(i);
+                if(s.part().equals("body")||s.part().equals("jacket"))
+                    surfaces.set(i,new Surface(s.part(),s.quad(),s.offset(),false,true));
+            }
+            for(var patch:mesh.base())surfaces.add(new Surface("body",patch.quad(),0,true));
+            if(garment!=null){
+                double offset=Math.max(0,(garment.size().x()-torso.size().x())/2);
+                for(var patch:mesh.jacket())surfaces.add(new Surface("jacket",patch.quad(),offset,true));
+            }
+            for(var response:adaptivePhysics.response())
+                chestNodes.add(new ChestNode(response.node(),response.side()==ChestSegment.Side.LEFT,response.gain(),response.gain()));
         }
         Map<AttachmentPoint,AttachmentBinding> attachments=new EnumMap<>(AttachmentPoint.class);
         for(var point:AttachmentPoint.values()){
@@ -227,7 +272,7 @@ public final class PlayerSoftBodyPreview {
                         config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
                         .mul(animationGain*node.response());
                     action=MotionSampler.clamp(action,config.get(Option.ANIM_MAX));
-                    Vec3 regional=MotionSampler.clamp(inertia.add(chestAcceleration).add(action),100).sub(inertia);
+                    Vec3 regional=MotionSampler.clamp(inertia.add(chestAcceleration.mul(node.regionalGain())).add(action),100).sub(inertia);
                     RegionalForceDistributor.add(prepared.template(),simulation.forces(),node.id(),regional);
                 }
                 long start=System.nanoTime();
@@ -239,8 +284,9 @@ public final class PlayerSoftBodyPreview {
             var state=MANAGER.state(current).orElseThrow();
             if(config.on(Option.HELD_ITEMS))attachments=AttachmentResolver.resolve(prepared.attachments(),state.body(),state.clock().alpha(),pose);
             boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
+            boolean hideChest=chestCovered&&config.on(Option.HIDE_ARMOR);
             for(Surface surface:prepared.surfaces()){
-                if(surface.chest()&&chestCovered&&config.on(Option.HIDE_ARMOR))continue;
+                if(surface.chest()&&hideChest||surface.coveredOnly()&&!hideChest)continue;
                 if(OVERLAYS.containsKey(surface.part())&&!config.on(Option.SKIN))continue;
                 ModelPart part=parts.get(surface.part());if(part==null||!part.visible||part.skipDraw)continue;
                 var vertices=DEFORMER.deform(surface.quad(),state.body(),state.clock().alpha());
