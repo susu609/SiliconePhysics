@@ -35,7 +35,59 @@ public final class SoftBodySmokeTest {
         configuration();
         jointAndRegionalMotion();
         heldItemAttachment();
+        animationMotion();
         System.out.println("SoftBody smoke test passed: "+metrics);
+    }
+    static void animationMotion(){
+        var neutral=new AnimationMotionSampler.Pose(new Vec3(0,.6,0),new Vec3(0,.6,0),
+            new Vec3(.12,.2,-.125),new Vec3(-.12,.2,-.125),0);
+        var sampler=new AnimationMotionSampler();
+        var none=AnimationMotionSampler.Use.NONE;
+        check(sampler.sample(0,neutral,none,.05).equals(AnimationMotionState.ZERO),"first animation sample");
+        for(int i=1;i<=6;i++)sampler.sample(i/60.0,neutral,none,.05);
+        var swing=new AnimationMotionSampler.Pose(neutral.leftArm(),new Vec3(0,.2,-.55),
+            neutral.leftTorso(),neutral.rightTorso(),0);
+        var state=sampler.sample(7/60.0,swing,none,.05);
+        check(state.rightArm().length()>0,"swing produces acceleration at rest");
+        check(state.forSide(false,.35,1,0).length()>state.forSide(true,.35,1,0).length(),"same-side transfer");
+        check(state.equals(sampler.sample(7/60.0,swing,none,.05)),"duplicate render sample");
+        var bow=new AnimationMotionSampler.Use("BOW",false,20);
+        for(int i=8;i<=120;i++)state=sampler.sample(i/60.0,swing,bow,.05);
+        check(state.rightArm().length()<.001,"held pose settles");
+        state=sampler.sample(121/60.0,swing,none,.05);
+        check(state.release().length()>1,"charged-use end response");
+        double release=state.release().length();
+        state=sampler.sample(122/60.0,swing,none,.05);
+        check(state.release().length()<release,"release is not retriggered");
+        for(int i=123;i<=240;i++)state=sampler.sample(i/60.0,swing,none,.05);
+        check(state.release().length()<.001,"release decays");
+        sampler.reset();
+        sampler.sample(0,neutral,none,.05);
+        sampler.sample(1/60.0,neutral,none,.05);
+        var turn=new AnimationMotionSampler.Pose(neutral.leftArm(),neutral.rightArm(),
+            neutral.leftTorso(),neutral.rightTorso(),20);
+        state=sampler.sample(2/60.0,turn,none,.05);
+        check(state.leftTorso().length()>0&&state.rightTorso().length()>0,"rotation response");
+        check(state.rightArm().length()<1e-9,"rotation is not duplicated as arm motion");
+        check(sampler.sample(2,turn,none,.05).equals(AnimationMotionState.ZERO),"long render gap resets history");
+        // A continuously sampled animation must remain bounded at different frame rates.
+        for(int fps:List.of(30,60,144)){
+            sampler.reset();
+            double peak=0;
+            for(int i=0;i<=fps;i++){
+                double t=i/(double)fps,a=Math.sin(t*2*Math.PI);
+                var moving=new AnimationMotionSampler.Pose(neutral.leftArm(),new Vec3(0,.6*Math.cos(a),.6*Math.sin(a)),
+                    neutral.leftTorso(),neutral.rightTorso(),0);
+                peak=Math.max(peak,sampler.sample(t,moving,none,.05).rightArm().length());
+            }
+            check(peak>1&&peak<=160.000001,"bounded response at "+fps+" FPS");
+        }
+        var cube=new ModelGeometry.Cube("regional","body",Vec3.ZERO,new Vec3(.2,.2,.2));
+        var template=new LatticeGenerator().generate(new ModelGeometry(List.of(cube)),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT).template();
+        var forces=new ForceAccumulator(template.nodes().size());
+        Vec3 acceleration=new Vec3(1,2,3);
+        RegionalForceDistributor.add(template,forces,0,acceleration);
+        check(forces.get(0).mul(1/template.nodes().get(0).mass()).sub(acceleration).length()<1e-9,"regional force mass scaling");
     }
     static void heldItemAttachment(){
         // Both standard and slim arm sizes must give identity at rest.
