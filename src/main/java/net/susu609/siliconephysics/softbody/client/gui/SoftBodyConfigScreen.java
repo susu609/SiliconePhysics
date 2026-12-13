@@ -52,7 +52,7 @@ public final class SoftBodyConfigScreen extends Screen {
         panelWidth=Math.min(650,width-12);panelHeight=Math.min(440,height-12);
         left=(width-panelWidth)/2;top=(height-panelHeight)/2;
         navWidth=panelWidth>=420?105:78;
-        previewWidth=panelWidth>=480?145:0;
+        previewWidth=panelWidth>=480&&panelHeight>=260?145:0;
         settingsX=left+navWidth+10;
         settingsWidth=panelWidth-navWidth-previewWidth-22;
         int navRow=Math.max(12,Math.min(21,(panelHeight-52)/Tab.values().length));
@@ -83,7 +83,7 @@ public final class SoftBodyConfigScreen extends Screen {
                 }
             }else{
                 String name=planned.get(i-options.size()).name();
-                Button b=Button.builder(Component.literal(name+" [Planned]"),btn->{})
+                Button b=Button.builder(Component.literal(name+(name.contains("always on")?"":" [Planned]")),btn->{})
                     .bounds(settingsX,y,settingsWidth,20).build();
                 b.active=false;addRenderableWidget(b);
             }
