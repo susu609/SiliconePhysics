@@ -1,28 +1,45 @@
 # SiliconePhysics
 
-Experimental adaptive client-side soft-body physics for Minecraft Forge 1.20.1 (47.4.28), Java 17.
+Experimental adaptive client-side soft-body physics for Minecraft Forge
+1.20.1 (47.4.28), Java 17. Local third-person rendering; vanilla hitboxes
+and server gameplay remain unchanged.
 
 ## Development
 
 - Windows: `gradlew.bat build`
 - Linux/macOS: `./gradlew build`
-- The standard build runs the standalone `softBodySmokeTest`.
-- Run `gradlew.bat runClient`, create a world, press F5, then walk, jump and stop to inspect the local-player preview.
-- Press F8 in game to open the configuration screen. Apply saves and activates changes without restarting. Close discards unapplied edits.
-- Settings are stored in `config/siliconephysics-client.toml` on Apply. Development JVM flags enable physics and chest preview on first use; packaged runs default to disabled until enabled in configuration.
+- The standard build runs `softBodySmokeTest`.
+- Run `gradlew.bat runClient`, enter a world and open F8 to inspect the
+  local-player preview. Physics/chest default to disabled in packaged
+  runs unless enabled; development flags enable their first-use preview.
 
 ## Configuration
 
-Eight tabs: General, Material, Geometry, Body, Motion, Collision, Performance and Debug. The screen has vanilla sliders, toggles, page navigation, per-tab reset, Defaults, Revert and Apply. Unsupported features are disabled and labelled Planned; adaptive lattice and normal recalculation are fixed on.
+F8 has General, Material, Geometry, Body, Motion, Collision, Performance
+and Debug tabs. Two side panels leave the world visible in the center.
+Drag the center to orbit, scroll to zoom, double-click to reset.
+Scroll the right panel to browse settings. Draft edits preview after
+five idle client ticks; Apply saves to config/siliconephysics-client.toml,
+Revert/Close discard unsaved edits. Closing restores the original camera.
 
-Material, geometry, chest profile and solver settings rebuild the template on the next render. Motion, gravity, skin visibility, armor visibility and debug controls take effect without rebuilding. The screen does not pause the game. On sufficiently large GUI scales the schematic reflects draft geometry; it is not a separate simulated 3D entity.
+Adaptive chest V3 uses model-pixel size per Outer, independent proportions,
+threshold-based Inner extension and heavy-body tuning. The legacy chest
+path remains available. Fixed, Adaptive and Expansion UV use the original
+skin. Debug controls expose lattice, stretch edges, targets and solver
+metrics. Planned collision features are not active.
 
-The Debug tab controls the actual third-person wireframe, node markers, stretch edges and pose targets. Metrics HUD reports node/constraint counts, volume ratio, strain, pose error and elapsed simulation update time (not GPU time or individual substep time).
+## Documentation
 
-## Adaptive chest preview
-
-The original `BreastModelBox` generates torso-relative solids with adjustable proportional width, height, depth, top offset, gap and front direction. The rear nodes attach to the torso lattice; skin overlays share physical nodes. Chest armor can hide the additional mesh while its physical nodes remain active. Side UV stretching, seams, armor clipping and self-collision remain limitations. This is not a compatibility adapter for Wildfire's mod.
+- [Character Customization — active roadmap](docs/character-customization-plan.md)
+- [Adaptive Chest V3](docs/adaptive-chest-v3.md)
+- [Adaptive Chest V2 — historical plan](docs/adaptive-chest-plan.md)
+- [Orbit camera](docs/config-orbit-camera.md)
+- [Architecture notes](docs/design.md)
 
 ## Validation
 
-The earlier solver and adaptive geometry smoke test passed on the user's Windows development machine. The configuration update adds new assertions but has not been rebuilt or launched in Minecraft. See docs/design.md.
+Standalone Java geometry, physics, mesh, configuration and camera tests
+have been reported in their respective implementation documents. A full
+Forge build and RunClient for the current head are not verified.
+Character profiles, body morph, skin library, Chest V4 and self-collision
+are tracked in the active roadmap, not implemented features.

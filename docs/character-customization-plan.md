@@ -1,0 +1,135 @@
+# Character Customization — Roadmap
+
+Status baseline: `4592a682653d9e4cf8602a852a20c37cfb1a6b73`.
+
+This is the active feature backlog. The adaptive chest V2/V3 documents and
+orbit camera document retain historical implementation details. A checked
+item means code exists, not that a new Forge build or runtime test passed.
+
+## Existing foundation
+
+- [x] Client-only local-player third-person soft body rendering.
+- [x] Adaptive lattice, XPBD stretch/volume/pose, limb attachments and hand
+  attachment corrections.
+- [x] Chest V3 pixel dimensions, threshold-based Inner/Outer extension,
+  shared volume accounting and heavy-body response.
+- [x] Rest-space clipped mesh, Fixed/Adaptive/Expansion UV, jacket UV mapping.
+- [x] Staged F8 configuration with debounced live preview, Apply/Revert and
+  two edge-aligned panels.
+- [x] F8 orbit camera implementation: drag, scroll zoom, reset and restore
+  original camera on removal.
+- [ ] Verify latest Forge build and orbit camera in Minecraft.
+
+## Phase 1 — Character Foundation
+
+- [ ] Define versioned CharacterProfile, SkinProfile and BodyMorph data,
+  with the existing physics settings represented without duplicating them.
+- [ ] Store named profiles in config/siliconephysics/characters/.
+- [ ] Create, duplicate, rename, select and delete profiles (protect the
+  default and active profile; use stable identifiers).
+- [ ] Migrate siliconephysics-client.toml without losing existing settings.
+- [ ] Keep draft preview separate from persisted profile; atomic saves,
+  validation, malformed-file recovery and safe paths.
+- [ ] Tests for profile round-trip, migration, switching and cancellation.
+
+## Phase 2 — Body Morph
+
+- [ ] Height presets: Petite 80%, Short 90%, Normal 100%, Tall 110%,
+  Very Tall 120%, Giant 130%; custom 75–135% (proposed visual ranges).
+- [ ] Uniform and proportional modes; independent head, torso, arm, leg
+  length and torso width; classic/slim compatibility.
+- [ ] Keep feet on the ground and recompute part pivots, joint anchors,
+  animated targets and attachment frames coherently.
+- [ ] Apply morph to the actual geometry before lattice/chest generation.
+  Do not merely scale the final render while leaving collision unchanged.
+- [ ] Adjust orbit target and zoom to the morphed visible bounds.
+- [ ] Validate identity at 100%, extreme proportions, walking, sitting,
+  swimming and hand alignment. Vanilla hitbox remains unchanged.
+
+## Phase 3 — Skin Library
+
+- [ ] Account skin, nine vanilla defaults (Steve, Alex, Noor, Sunny, Ari,
+  Zuri, Makena, Kai, Efe; verify available 1.20.1 resources and variants),
+  and local PNG files in config/siliconephysics/skins/.
+- [ ] Support 64x64 PNG and validated legacy 64x32 conversion.
+- [ ] Explicit classic/slim selection; choose model and skin consistently.
+- [ ] File scanning, thumbnails, name search, refresh and open-folder action.
+- [ ] Client texture registration/cache, resource reload, cleanup and
+  missing/corrupt image fallback; no texture creation per frame.
+- [ ] Preserve transparent outer layers and asymmetric artwork; local
+  appearance is not automatically shared with other players.
+
+## Phase 4 — Chest V4
+
+- [ ] Size becomes a growth parameter, not an absolute width at all sizes.
+  Preserve V3/Legacy compatibility and define migration explicitly.
+- [ ] Small-size growth: broad, shallow patch emerging from torso rather
+  than tiny protruding cubes. Zero remains flat. Proposed 4 px baseline.
+- [ ] Reduce width growth above 4 px (initial candidate 40%); independent
+  height/depth curves, with softer depth growth above 8 px.
+- [ ] Small-size pitch starts near zero and grows smoothly.
+- [ ] Outward Y yaw mirrored by side, mild and size-dependent; prototype
+  angles and projected width before selecting defaults.
+- [ ] Add general rotated cuboid transforms and replace X-only intersection
+  assumptions in seam placement and shared-volume accounting before yaw.
+- [ ] Grow a short, thicker Inner only beyond the configurable threshold
+  (initial candidate 8); maintain a near-center attachment and continuous
+  Outer placement. Keep cuboid style and test positive overlap.
+- [ ] Anchor-based UV: upper torso source region, side-specific and
+  base/jacket-aware. Preserve artwork in large shapes; no leakage into
+  unrelated lower torso texels; avoid repeated edge-color dominance.
+- [ ] Java-derived preview for flat, small, 4, 6, 8, threshold+step and XL;
+  inspect front/side/top, both sides and actual skins.
+- [ ] Rebalance material/force after final geometry; retain V3 heavy
+  response as baseline, measure strain, sag, recovery and seam error.
+
+## Phase 5 — Self-Collision
+
+- [ ] Collision group/filter: arms–chest and opposite Outer regions first.
+  Exempt intentional Inner/Outer and torso support overlap, joints and
+  cosmetic overlays. Do not treat the entire render mesh as colliders.
+- [ ] Broad-phase bounds and narrow-phase contact generation from surface
+  lattice samples and deformed faces; handle already-overlapping poses.
+- [ ] Weighted unilateral XPBD contact constraint between regions, refreshed
+  as the solver progresses. Existing node-plane CollisionConstraint is
+  not yet a two-body contact implementation.
+- [ ] Non-bouncy contact, friction and animation-priority policy;
+  preserve held-item alignment and connected parts.
+- [ ] Bound contacts, handle fast movement, test rest contact, arm swing,
+  opposite-side contact, extreme dimensions and solver convergence.
+- [ ] Extend to other limb/body pairs with joint exemptions.
+- [ ] F8 controls and debug contact points/normals/penetration depth.
+- [ ] World collision is a separate follow-up, not part of first delivery.
+
+## Phase 6 — Character UI
+
+- [ ] Character, Skin, Body and Chest tabs; reorganize existing controls
+  without losing General enable switches or geometry/performance settings.
+- [ ] Profile management and paginated skin gallery with search/refresh.
+- [ ] Keep existing in-world two-panel layout and orbit controls.
+- [ ] Reflow navigation for additional tabs at small GUI sizes.
+- [ ] Preview draft character/skin/morph safely, Apply persists, Revert
+  and Close restore saved values. Camera state remains independent.
+- [ ] Optional temporary HUD/chat hiding and exact restoration.
+
+## Phase 7 — Compatibility & validation
+
+- [ ] Run clean Forge build, softBodySmokeTest and runClient; record actual
+  results, screenshots and errors. Prior standalone passes are not
+  evidence of a successful new Forge build.
+- [ ] Verify legacy/V3/V4, classic/slim, all height presets, local/default
+  skins, overlay alpha, armor hiding and held-item alignment.
+- [ ] Test camera clipping, reset/restore and unexpected screen removal.
+- [ ] Inspect normals, z-fighting, deformed seam gaps and arm intersections.
+- [ ] Measure solver time, contact/constraint/node/vertex counts and FPS;
+  profile XL cases before enabling collision by default.
+- [ ] Armor fitting, head equipment, first-person, cape/elytra and other
+  entities remain separate compatibility tasks after local third-person.
+
+## Delivery rules
+
+Complete and validate each foundation before its dependents. No server-side
+hitbox, reach, attack or player rotation changes for cosmetic features.
+Do not mark planned features implemented merely because UI options exist.
+Growth curves, collision tuning, height presets and folder schema are
+proposed defaults pending implementation and visual verification.
