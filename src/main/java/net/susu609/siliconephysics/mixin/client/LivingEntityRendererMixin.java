@@ -21,7 +21,7 @@ abstract class LivingEntityRendererMixin {
             float r,float g,float b,float a,Operation<Void> original,
             LivingEntity entity,float yaw,float partialTick,PoseStack originalPose,MultiBufferSource buffers,int packedLight){
         if(entity instanceof AbstractClientPlayer player&&model instanceof PlayerModel<?> pm
-            &&PlayerSoftBodyPreview.render(player,pm,partialTick,pose,vertices,light,overlay,r,g,b,a))return;
+            &&PlayerSoftBodyPreview.render(player,pm,partialTick,pose,vertices,buffers,light,overlay,r,g,b,a))return;
         original.call(model,pose,vertices,light,overlay,r,g,b,a);
     }
 }
