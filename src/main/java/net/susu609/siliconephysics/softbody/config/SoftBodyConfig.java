@@ -72,7 +72,8 @@ public final class SoftBodyConfig {
         };
     }
     public void set(Option o,int n){
-        int snapped=o.min+(int)Math.round((n-(double)o.min)/o.step)*o.step;
+        int bounded=Math.max(o.min,Math.min(o.max,n));
+        int snapped=o.min+(int)Math.round((bounded-(double)o.min)/o.step)*o.step;
         values.put(o,Math.max(o.min,Math.min(upper(o),snapped)));
     }
     public void reset(Tab tab){
