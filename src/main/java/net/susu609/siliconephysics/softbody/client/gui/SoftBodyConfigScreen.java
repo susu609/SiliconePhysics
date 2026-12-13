@@ -30,7 +30,6 @@ public final class SoftBodyConfigScreen extends Screen {
         new Planned(Tab.GENERAL,"Other entities"),
         new Planned(Tab.GEOMETRY,"Adaptive lattice (always on)"),
         new Planned(Tab.GEOMETRY,"Recalculate normals (always on)"),
-        new Planned(Tab.MOTION,"Rotation response"),
         new Planned(Tab.MOTION,"Landing impulse"),
         new Planned(Tab.COLLISION,"World collision"),
         new Planned(Tab.COLLISION,"Self-collision"),
