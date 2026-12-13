@@ -5,10 +5,12 @@ import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.*;
 public final class XPBDSolver {
     public void step(SoftBodyInstance b,ForceAccumulator forces,Vec3 acceleration,List<CollisionConstraint> collisions) {
-        double dt=b.template.settings().stepSeconds(), damping=Math.exp(-b.template.material().damping()*dt);
+        double dt=b.template.settings().stepSeconds();
         Arrays.fill(b.lambdas,0);
         double[] collisionLambdas=new double[collisions.size()];
         for(int i=0;i<b.positions.length;i++){
+            double coefficient=b.template.nodes().get(i).damping();
+            double damping=Math.exp(-(coefficient<0?b.template.material().damping():coefficient)*dt);
             b.previous[i]=b.positions[i];
             b.velocities[i]=b.velocities[i].mul(damping).add(acceleration.add(forces.get(i).mul(b.inverseMass[i])).mul(dt));
             b.positions[i]=b.positions[i].add(b.velocities[i].mul(dt));
