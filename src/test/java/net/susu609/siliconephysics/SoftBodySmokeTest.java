@@ -5,6 +5,7 @@ import net.susu609.siliconephysics.softbody.geometry.*;
 import net.susu609.siliconephysics.softbody.simulation.*;
 import net.susu609.siliconephysics.softbody.constraint.*;
 import net.susu609.siliconephysics.softbody.client.render.*;
+import net.susu609.siliconephysics.softbody.client.attachment.*;
 import net.susu609.siliconephysics.softbody.client.debug.SoftBodyDebugRenderer;
 import java.util.*;
 
@@ -33,7 +34,34 @@ public final class SoftBodySmokeTest {
         adaptiveChest();
         configuration();
         jointAndRegionalMotion();
+        heldItemAttachment();
         System.out.println("SoftBody smoke test passed: "+metrics);
+    }
+    static void heldItemAttachment(){
+        // Both standard and slim arm sizes must give identity at rest.
+        for(double width:List.of(.25,.1875)){
+            var cube=new ModelGeometry.Cube("arm","rightArm",new Vec3(-width/2,-.125,-.125),new Vec3(width/2,.625,.125));
+            var result=new LatticeGenerator().generate(new ModelGeometry(List.of(cube)),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT);
+            var binding=AttachmentBinding.hand(cube,result.grids().get(cube.id()));
+            var body=new SoftBodyInstance(result.template(),SoftBodyTemplate.Node::local);
+            Vec3 grip=cube.point(.5,1,.5),probe=new Vec3(.12,.31,-.24);
+            var identity=binding.resolve(body,1,p->p).orElseThrow();
+            check(identity.transform(probe).sub(probe).length()<1e-9,"attachment rest identity");
+            Vec3 translation=new Vec3(.2,-.1,.04);
+            java.util.function.Function<Vec3,Vec3> rigid=p->new Vec3(-p.y(),p.x(),p.z()).add(translation);
+            for(int i=0;i<body.positions.length;i++)body.positions[i]=rigid.apply(body.positions[i]);
+            var correction=binding.resolve(body,1,p->p).orElseThrow();
+            check(correction.transform(grip).sub(rigid.apply(grip)).length()<1e-9,"grip position");
+            check(correction.transform(probe).sub(rigid.apply(probe)).length()<1e-9,"grip rotation and offset");
+            check(Math.abs(correction.transform(probe).sub(correction.transform(grip)).length()-probe.sub(grip).length())<1e-9,"rigid item length");
+            var half=binding.resolve(body,.5,p->p).orElseThrow();
+            check(half.transform(grip).sub(grip.lerp(rigid.apply(grip),.5)).length()<1e-9,"shared interpolation");
+            // An animated arm without soft-body offset must not be corrected twice.
+            var matching=binding.resolve(body,1,rigid).orElseThrow();
+            check(matching.transform(probe).sub(probe).length()<1e-9,"no double animation");
+            Arrays.fill(body.positions,Vec3.ZERO);
+            check(binding.resolve(body,1,p->p).isEmpty(),"collapsed frame falls back to vanilla");
+        }
     }
     static void jointAndRegionalMotion(){
         var config=new net.susu609.siliconephysics.softbody.config.SoftBodyConfig();
