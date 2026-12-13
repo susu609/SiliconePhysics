@@ -22,6 +22,12 @@ import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
+import net.susu609.siliconephysics.softbody.simulation.AnimationMotionSampler;
+import net.susu609.siliconephysics.softbody.simulation.AnimationMotionState;
+import net.susu609.siliconephysics.softbody.simulation.RegionalForceDistributor;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.util.Mth;
 import net.susu609.siliconephysics.softbody.geometry.*;
 import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
 import java.util.*;
@@ -37,13 +43,15 @@ public final class PlayerSoftBodyPreview {
     private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
     private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
     private record Surface(String part,Quad quad,double offset,boolean chest){}
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<Integer> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments){}
+    private record ChestNode(int id,boolean left,double response){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
     private static long frame,lastFrame=-1,lastTime;
     private static Vec3 lastWorld;
     private static final MotionSampler MOTION=new MotionSampler();
+    private static final AnimationMotionSampler ANIMATION=new AnimationMotionSampler();
     private static boolean failed;
     private static long revision=-1;
     private static double solverMillis;
@@ -84,7 +92,7 @@ public final class PlayerSoftBodyPreview {
             regions.put(box.cube().id(),new LatticeGenerator.Region(config.chestMaterial(),3));
         }
         var generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings(),regions);
-        List<Integer> chestNodes=new ArrayList<>();
+        List<ChestNode> chestNodes=new ArrayList<>();
         List<Constraint> constraints=new ArrayList<>(generated.template().constraints());
         Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
         List<Surface> surfaces=new ArrayList<>();
@@ -115,7 +123,12 @@ public final class PlayerSoftBodyPreview {
         for(var box:chest){
             var own=generated.grids().get(box.cube().id());
             var parent=generated.grids().get(torso.id());
-            for(int i=0;i<own.nx()*own.ny()*own.nz();i++)chestNodes.add(own.start()+i);
+            boolean left=box.cube().point(.5,.5,.5).x()>torso.point(.5,.5,.5).x();
+            for(int z=0;z<own.nz();z++)for(int y=0;y<own.ny();y++)for(int x=0;x<own.nx();x++){
+                double depth=(double)z/(own.nz()-1);
+                if(config.front()==BreastModelBox.Front.NEGATIVE_Z)depth=1-depth;
+                chestNodes.add(new ChestNode(own.index(x,y,z),left,depth));
+            }
             constraints.addAll(box.attachments(own,parent,config.get(Option.ATTACHMENT)*1e-9));
             addFaces(config,surfaces,torso.part(),box.cube(),box.faces(base.faces().get(torso.id())),own,0,true);
             // The garment reuses the same physics lattice; it never adds duplicate mass.
@@ -132,7 +145,7 @@ public final class PlayerSoftBodyPreview {
         }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments));
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes));
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -146,6 +159,24 @@ public final class PlayerSoftBodyPreview {
         }
     }
     private static double scaledLength(Vec3 v,Vec3 size){return new Vec3(v.x()*size.x(),v.y()*size.y(),v.z()*size.z()).length();}
+    private static AnimationMotionSampler.Pose animationPose(Prepared prepared,Map<String,Matrix4f> transforms,
+                                                               SoftBodyConfig config,double yaw){
+        var left=prepared.boxes().get("leftArm");var right=prepared.boxes().get("rightArm");var torso=prepared.boxes().get("body");
+        Matrix4f lm=transforms.get("leftArm"),rm=transforms.get("rightArm"),tm=transforms.get("body");
+        // The distal point relative to the shoulder captures limb motion without entity translation.
+        Vec3 l=VanillaModelAdapter.transform(lm,left.point(.5,1,.5)).sub(VanillaModelAdapter.transform(lm,Vec3.ZERO));
+        Vec3 r=VanillaModelAdapter.transform(rm,right.point(.5,1,.5)).sub(VanillaModelAdapter.transform(rm,Vec3.ZERO));
+        double front=config.front()==BreastModelBox.Front.NEGATIVE_Z?0:1;
+        return new AnimationMotionSampler.Pose(l,r,VanillaModelAdapter.transform(tm,torso.point(.75,.3,front)),
+            VanillaModelAdapter.transform(tm,torso.point(.25,.3,front)),yaw);
+    }
+    private static AnimationMotionSampler.Use useState(AbstractClientPlayer player){
+        if(!player.isUsingItem())return AnimationMotionSampler.Use.NONE;
+        HumanoidArm arm=player.getMainArm();
+        if(player.getUsedItemHand()==InteractionHand.OFF_HAND)arm=arm.getOpposite();
+        return new AnimationMotionSampler.Use(player.getUseItem().getUseAnimation().name(),
+            arm==HumanoidArm.LEFT,player.getTicksUsingItem());
+    }
     public static boolean render(AbstractClientPlayer player,PlayerModel<?> model,float partialTick,PoseStack stack,
                                  VertexConsumer consumer,MultiBufferSource buffers,int light,int overlay,float r,float g,float b,float a){
         Minecraft mc=Minecraft.getInstance();
@@ -168,7 +199,7 @@ public final class PlayerSoftBodyPreview {
             long now=System.nanoTime();
             if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>config.settings().resetDistance()){
                 MANAGER.clear();current=player.getUUID();active=prepared;
-                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();lastTime=now;lastFrame=-1;
+                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();ANIMATION.reset();lastTime=now;lastFrame=-1;
             }
             if(frame!=lastFrame){
                 double dt=Math.min(.1,Math.max(0,(now-lastTime)*1e-9));
@@ -183,8 +214,22 @@ public final class PlayerSoftBodyPreview {
                 Vec3 force=inertia.add(new Vec3(0,9.81*config.get(Option.GRAVITY)/100.0,0));
                 var simulation=MANAGER.state(current).orElseThrow();
                 simulation.forces().clear();
-                for(int id:prepared.chestNodes())
-                    simulation.forces().add(id,chestAcceleration.mul(prepared.template().nodes().get(id).mass()));
+                AnimationMotionState animation=AnimationMotionState.ZERO;
+                if(mc.isPaused())ANIMATION.reset();
+                else if(!prepared.chestNodes().isEmpty()){
+                    double yaw=Mth.rotLerp(partialTick,player.yBodyRotO,player.yBodyRot);
+                    animation=ANIMATION.sample((player.tickCount+(double)partialTick)/20.0,
+                        animationPose(prepared,transforms,config,yaw),useState(player),config.get(Option.ANIM_SMOOTHING)/1000.0);
+                }
+                double animationGain=master*config.get(Option.ANIMATION)/100.0;
+                for(ChestNode node:prepared.chestNodes()){
+                    Vec3 action=animation.forSide(node.left(),config.get(Option.ARM_TRANSFER)/100.0,
+                        config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
+                        .mul(animationGain*node.response());
+                    action=MotionSampler.clamp(action,config.get(Option.ANIM_MAX));
+                    Vec3 regional=MotionSampler.clamp(inertia.add(chestAcceleration).add(action),100).sub(inertia);
+                    RegionalForceDistributor.add(prepared.template(),simulation.forces(),node.id(),regional);
+                }
                 long start=System.nanoTime();
                 if(!mc.isPaused())MANAGER.advance(current,dt,pose,force,List.of());
                 solverMillis=(System.nanoTime()-start)*1e-6;
