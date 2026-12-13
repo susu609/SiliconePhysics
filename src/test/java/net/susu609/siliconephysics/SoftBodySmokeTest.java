@@ -32,7 +32,50 @@ public final class SoftBodySmokeTest {
         check(clock.advance(1.0,()->{})==8,"substep cap");
         adaptiveChest();
         configuration();
+        jointAndRegionalMotion();
         System.out.println("SoftBody smoke test passed: "+metrics);
+    }
+    static void jointAndRegionalMotion(){
+        var config=new net.susu609.siliconephysics.softbody.config.SoftBodyConfig();
+        var material=config.material();
+        var torso=new ModelGeometry.Cube("torso","body",new Vec3(-.25,0,-.125),new Vec3(.25,.75,.125));
+        var head=new ModelGeometry.Cube("head","head",new Vec3(-.25,-.5,-.25),new Vec3(.25,0,.25));
+        var chest=BreastModelBox.fit(torso,config.front(),config.profile()).get(0);
+        var region=new LatticeGenerator.Region(config.chestMaterial(),3);
+        var lattice=new LatticeGenerator().generate(new ModelGeometry(List.of(torso,head,chest.cube())),
+            material,config.settings(),Map.of(chest.cube().id(),region));
+        var parent=lattice.grids().get(torso.id());
+        var neck=lattice.grids().get(head.id());
+        var cg=lattice.grids().get(chest.cube().id());
+        check(cg.nx()>=3&&cg.ny()>=3&&cg.nz()>=3,"regional resolution");
+        var original=lattice.template();
+        var constraints=new ArrayList<Constraint>(original.constraints());
+        var joints=JointSurfaceBuilder.connect(head,neck,torso,parent,Vec3.ZERO,p->p,0);
+        check(joints.size()==3*neck.nx()*neck.nz(),"neck patch covers bottom face");
+        constraints.addAll(joints);
+        constraints.addAll(chest.attachments(cg,parent,1e-8));
+        var body=new SoftBodyInstance(new SoftBodyTemplate(original.nodes(),constraints,material,config.settings()),SoftBodyTemplate.Node::local);
+        check(body.template.nodes().get(cg.start()).damping()<material.damping(),"regional damping");
+        check(config.chestMaterial().stretchCompliance()>material.stretchCompliance(),"regional stretch softness");
+        check(config.chestMaterial().poseCompliance()>material.poseCompliance(),"regional pose softness");
+        int center=neck.index(neck.nx()/2,neck.ny()-1,neck.nz()/2);
+        Vec3 centerLocal=body.targets[center];
+        var binding=MeshBinding.at(parent,(centerLocal.x()-torso.min().x())/torso.size().x(),0,
+            (centerLocal.z()-torso.min().z())/torso.size().z());
+        for(int i=0;i<neck.nx()*neck.ny()*neck.nz();i++)body.velocities[neck.start()+i]=new Vec3(0,-2,0);
+        var solver=new XPBDSolver();var forces=new ForceAccumulator(body.positions.length);
+        solver.step(body,forces,Vec3.ZERO,List.of());
+        Vec3 expected=body.targets[center].sub(new Vec3(centerLocal.x(),0,Math.max(-.125,Math.min(.125,centerLocal.z()))));
+        double seam=body.positions[center].sub(binding.sample(body,1)).sub(expected).length();
+        check(seam<.025,"neck seam under impulse: "+seam);
+        var sampler=new MotionSampler();
+        check(sampler.inertia(10,Vec3.ZERO,0).equals(Vec3.ZERO),"first motion sample");
+        Vec3 a=sampler.inertia(11,new Vec3(1,0,0),0);
+        Vec3 sameTick=sampler.inertia(11,new Vec3(1,0,0),0);
+        check(a.equals(sameTick)&&a.x()<0,"tick-stable opposing inertia");
+        check(MotionSampler.gait(0,1,true).y()>0&&MotionSampler.gait(2.36,1,true).y()<0,"alternating gait");
+        check(MotionSampler.gait(0,1,false).equals(Vec3.ZERO),"no airborne gait");
+        System.out.println("Regional motion test: neck seam="+seam+", chest nodes="+cg.nx()*cg.ny()*cg.nz());
     }
     static void configuration(){
         var config=new net.susu609.siliconephysics.softbody.config.SoftBodyConfig();
