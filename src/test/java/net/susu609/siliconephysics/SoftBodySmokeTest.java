@@ -39,6 +39,7 @@ public final class SoftBodySmokeTest {
         PixelChestV3Test.run();
         SidePanelLayoutTest.run();
         ConfigOrbitCameraTest.run();
+        BodyMorphLayoutTest.run();
         try{CharacterStoreTest.run();}catch(java.io.IOException ex){throw new AssertionError("character store regression",ex);}
         adaptiveChest();
         configuration();

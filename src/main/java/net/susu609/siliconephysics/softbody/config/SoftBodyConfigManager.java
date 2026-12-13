@@ -60,6 +60,13 @@ public final class SoftBodyConfigManager {
         }
     }
     public static CharacterProfile selectedProfile(){current();return selectedProfile;}
+    public static BodyMorph bodyMorph(){var p=selectedProfile();return p==null?BodyMorph.DEFAULT:p.body();}
+    public static void setBodyMorph(BodyMorph body)throws IOException{
+        CharacterStore repo=requireStore();
+        CharacterProfile next=selectedProfile.withBody(body);repo.save(next);
+        if(!next.body().equals(selectedProfile.body()))templateRevision++;
+        selectedProfile=next;
+    }
     private static CharacterStore requireStore()throws IOException{
         current();if(store==null)throw new IOException("Character profile store unavailable");return store;
     }

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.susu609.siliconephysics.softbody.config.*;
+import net.susu609.siliconephysics.character.BodyMorphLayout;
 import net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option;
 import net.susu609.siliconephysics.softbody.client.debug.SoftBodyDebugRenderer;
 import net.susu609.siliconephysics.softbody.client.debug.SoftBodyDebugLines;
@@ -50,7 +51,7 @@ public final class PlayerSoftBodyPreview {
     private record ChestNode(int id,boolean left,double response,double regionalGain){
         ChestNode(int id,boolean left,double response){this(id,left,response,1);}
     }
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest,BodyMorphLayout morph){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
@@ -86,6 +87,24 @@ public final class PlayerSoftBodyPreview {
         return new Matrix4f().translation(pose.x/16f,pose.y/16f,pose.z/16f)
             .rotateZYX(pose.zRot,pose.yRot,pose.xRot);
     }
+    private static Vec3 scaled(Vec3 p,BodyMorphLayout.Scale scale){
+        return new Vec3(p.x()*scale.x(),p.y()*scale.y(),p.z()*scale.z());
+    }
+    private static VanillaModelAdapter.Capture morphGeometry(VanillaModelAdapter.Capture captured,BodyMorphLayout layout){
+        List<ModelGeometry.Cube> cubes=new ArrayList<>();
+        for(var c:captured.geometry().cubes()){
+            if(c.rotationXDegrees()!=0)throw new IllegalArgumentException("morph requires unrotated source geometry");
+            var scale=layout.scale(c.part());
+            cubes.add(new ModelGeometry.Cube(c.id(),c.part(),scaled(c.min(),scale),scaled(c.max(),scale)));
+        }
+        return new VanillaModelAdapter.Capture(new ModelGeometry(cubes),captured.faces(),captured.transforms());
+    }
+    private static Matrix4f morphTransform(String name,ModelPart part,Matrix4f source,BodyMorphLayout layout){
+        var bind=part.getInitialPose();
+        var offset=layout.offset(name,bind.x,bind.y,bind.z);
+        return new Matrix4f(source).m30(source.m30()+(float)(offset.x()/16))
+            .m31(source.m31()+(float)(offset.y()/16)).m32(source.m32()+(float)(offset.z()/16));
+    }
     private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config){
         if(config.on(Option.CHEST)&&config.on(Option.ADAPTIVE_CHEST)){
             try{return prepare(model,config,true);}
@@ -96,7 +115,10 @@ public final class PlayerSoftBodyPreview {
         return prepare(model,config,false);
     }
     private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config,boolean adaptive){
-        var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
+        var morph=new BodyMorphLayout(SoftBodyConfigManager.bodyMorph());
+        var raw=ADAPTER.capture(body(model));
+        var base=morphGeometry(raw,morph);
+        var overlay=morphGeometry(ADAPTER.capture(outer(model)),morph);
         List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
         var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
         List<BreastModelBox> chest=!adaptive&&config.on(Option.CHEST)&&torso!=null
@@ -130,12 +152,12 @@ public final class PlayerSoftBodyPreview {
         // Explicit humanoid topology, geometric attachment patches derived from the baked bind pose.
         if(torso!=null){
             var parentGrid=generated.grids().get(torso.id());
-            Matrix4f inverseBody=bindTransform(model.body).invert();
+            Matrix4f inverseBody=morphTransform("body",model.body,bindTransform(model.body),morph).invert();
             for(var entry:body(model).entrySet()){
                 if(entry.getKey().equals("body"))continue;
                 var child=boxes.get(entry.getKey());
                 if(child==null)continue;
-                Matrix4f childToBody=new Matrix4f(inverseBody).mul(bindTransform(entry.getValue()));
+                Matrix4f childToBody=new Matrix4f(inverseBody).mul(morphTransform(entry.getKey(),entry.getValue(),bindTransform(entry.getValue()),morph));
                 constraints.addAll(JointSurfaceBuilder.connect(child,generated.grids().get(child.id()),
                     torso,parentGrid,Vec3.ZERO,point->VanillaModelAdapter.transform(childToBody,point),
                     config.get(Option.JOINT)*1e-9));
@@ -187,11 +209,15 @@ public final class PlayerSoftBodyPreview {
         Map<AttachmentPoint,AttachmentBinding> attachments=new EnumMap<>(AttachmentPoint.class);
         for(var point:AttachmentPoint.values()){
             var cube=boxes.get(point.part);
-            if(cube!=null)attachments.put(point,AttachmentBinding.hand(cube,generated.grids().get(cube.id())));
+            if(cube!=null){
+                // Compare the deformed/morphed hand with the original vanilla item pose.
+                var vanilla=raw.geometry().cubes().stream().filter(c->c.id().equals(cube.id())).findFirst().orElseThrow();
+                attachments.put(point,AttachmentBinding.hand(vanilla,generated.grids().get(cube.id())));
+            }
         }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty());
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty(),morph);
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -239,7 +265,12 @@ public final class PlayerSoftBodyPreview {
         try {
             Prepared prepared=CACHE.computeIfAbsent(model,m->prepare(m,config));
             Map<String,ModelPart> parts=body(model);parts.putAll(outer(model));
-            Map<String,Matrix4f> transforms=ADAPTER.transforms(body(model));
+            Map<String,Matrix4f> rawTransforms=ADAPTER.transforms(body(model));
+            Map<String,Matrix4f> transforms=new HashMap<>();
+            body(model).forEach((name,part)->{
+                Matrix4f source=rawTransforms.get(name);
+                if(source!=null)transforms.put(name,morphTransform(name,part,source,prepared.morph()));
+            });
             Function<SoftBodyTemplate.Node,Vec3> pose=n->VanillaModelAdapter.transform(transforms.get(n.part()),n.local());
             var pos=player.getPosition(partialTick);Vec3 world=new Vec3(pos.x,pos.y,pos.z);
             long now=System.nanoTime();
@@ -289,7 +320,7 @@ public final class PlayerSoftBodyPreview {
                 lastWorld=world;lastTime=now;lastFrame=frame;
             }
             var state=MANAGER.state(current).orElseThrow();
-            if(config.on(Option.HELD_ITEMS))attachments=AttachmentResolver.resolve(prepared.attachments(),state.body(),state.clock().alpha(),pose);
+            if(config.on(Option.HELD_ITEMS))attachments=AttachmentResolver.resolve(prepared.attachments(),state.body(),state.clock().alpha(),n->VanillaModelAdapter.transform(rawTransforms.get(n.part()),n.local()));
             boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
             boolean hideChest=chestCovered&&config.on(Option.HIDE_ARMOR);
             for(Surface surface:prepared.surfaces()){

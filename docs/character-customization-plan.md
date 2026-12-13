@@ -42,17 +42,30 @@ javac --release 17. Minecraft-dependent manager integration is unverified.
 
 ## Phase 2 — Body Morph
 
-- [ ] Height presets: Petite 80%, Short 90%, Normal 100%, Tall 110%,
+- [x] Height presets: Petite 80%, Short 90%, Normal 100%, Tall 110%,
   Very Tall 120%, Giant 130%; custom 75–135% (proposed visual ranges).
-- [ ] Uniform and proportional modes; independent head, torso, arm, leg
+- [x] Uniform and proportional modes; independent head, torso, arm, leg
   length and torso width; classic/slim compatibility.
-- [ ] Keep feet on the ground and recompute part pivots, joint anchors,
+- [x] Keep feet on the ground and recompute part pivots, joint anchors,
   animated targets and attachment frames coherently.
-- [ ] Apply morph to the actual geometry before lattice/chest generation.
+- [x] Apply morph to the actual geometry before lattice/chest generation.
   Do not merely scale the final render while leaving collision unchanged.
-- [ ] Adjust orbit target and zoom to the morphed visible bounds.
-- [ ] Validate identity at 100%, extreme proportions, walking, sitting,
-  swimming and hand alignment. Vanilla hitbox remains unchanged.
+- [x] Approximate orbit center using profile height.
+- [ ] Fit zoom and orbit target to actual morphed/deformed bounds.
+- [x] Standalone rest-layout identity, extreme proportions and foot-plane arithmetic (1,296 cases).
+- [ ] Verify animated walking, sitting, swimming and hand alignment in Minecraft. Vanilla hitbox remains unchanged.
+
+Phase 2 implementation: BodyMorphLayout computes six-part rest geometry and
+pivot offsets. The player preview morphs source cuboids before generating
+lattices, reuses normalized skin UVs, offsets bind/animated pivots, and
+compares held-item attachments with the original vanilla hand frame. Skin
+overlay dimensions use the same per-part scale. BodyMorphLayoutTest passed
+1,296 combinations using javac --release 17. The renderer integration is
+not Forge-compiled or visually verified. The initial implementation uses
+fixed rest offsets during vanilla animations; crouching/swimming, armor,
+head equipment and first-person alignment still need work. Values can be
+edited in the profile or through the manager API; F8 widgets are Phase 6.
+Morph currently requires the enabled local-player soft-body renderer.
 
 ## Phase 3 — Skin Library
 

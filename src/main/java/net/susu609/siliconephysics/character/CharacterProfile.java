@@ -17,6 +17,8 @@ public record CharacterProfile(String id,String name,SkinProfile skin,BodyMorph 
     public static boolean validId(String id){return id!=null&&(id.equals(DEFAULT_ID)||id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));}
     public static CharacterProfile defaults(Map<String,Integer> physics){return new CharacterProfile(DEFAULT_ID,"Default",SkinProfile.ACCOUNT,BodyMorph.DEFAULT,physics);}
     public CharacterProfile withPhysics(Map<String,Integer> values){return new CharacterProfile(id,name,skin,body,values);}
+    public CharacterProfile withBody(BodyMorph value){return new CharacterProfile(id,name,skin,value,physics);}
+    public CharacterProfile withSkin(SkinProfile value){return new CharacterProfile(id,name,value,body,physics);}
     public CharacterProfile named(String value){return new CharacterProfile(id,value,skin,body,physics);}
     public CharacterProfile copy(String value){return new CharacterProfile(UUID.randomUUID().toString(),value,skin,body,physics);}
 }
