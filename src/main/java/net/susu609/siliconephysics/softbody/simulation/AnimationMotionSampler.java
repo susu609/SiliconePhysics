@@ -49,8 +49,8 @@ public final class AnimationMotionSampler {
         if(dt<1.0/240)return state;
         last=time;
         release=release.mul(Math.exp(-dt/.075));
-        if(previous.charged()&&previous.ticks()>=5&&!use.animation().equals(previous.animation())){
-            Vec3 arm=previous.left()?pose.leftArm():pose.rightArm();
+        if(previous.charged()&&previous.ticks()>=5&&(!use.animation().equals(previous.animation())||use.left()!=previous.left())){
+            Vec3 arm=previous.left()?leftArm.position:rightArm.position;
             double length=arm.length();
             if(length>1e-6)release=release.add(arm.mul(-24/length));
             release=MotionSampler.clamp(release,35);
