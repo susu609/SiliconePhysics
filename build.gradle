@@ -15,6 +15,7 @@ legacyForge {
     runs {
         client {
             client()
+            jvmArgument '-Dsiliconephysics.playerPreview=true'
         }
         server {
             server()
@@ -45,7 +46,7 @@ legacyForge {
     }
 }
 
-// Resource do runData sinh ra được đóng vào jar cùng resource thường.
+// Include generated resources in the published jar.
 sourceSets.main.resources.srcDir 'src/generated/resources'
 
 tasks.withType(JavaCompile).configureEach {
@@ -75,3 +76,10 @@ jar {
 }
 
 
+
+
+tasks.register('softBodySmokeTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.susu609.siliconephysics.SoftBodySmokeTest'
+}
