@@ -22,6 +22,7 @@ import net.susu609.siliconephysics.softbody.client.attachment.*;
 import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
+import net.susu609.siliconephysics.softbody.collision.*;
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionSampler;
@@ -51,7 +52,7 @@ public final class PlayerSoftBodyPreview {
     private record ChestNode(int id,boolean left,double response,double regionalGain){
         ChestNode(int id,boolean left,double response){this(id,left,response,1);}
     }
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest,BodyMorphLayout morph){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest,BodyMorphLayout morph,List<SurfaceRegion> collisionRegions){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
@@ -215,9 +216,26 @@ public final class PlayerSoftBodyPreview {
                 attachments.put(point,AttachmentBinding.hand(vanilla,generated.grids().get(cube.id())));
             }
         }
+        List<SurfaceRegion> collisionRegions=new ArrayList<>();
+        for(String arm:List.of("leftArm","rightArm")){
+            var cube=boxes.get(arm);
+            if(cube!=null)addCollisionRegion(collisionRegions,generated.grids().get(cube.id()),arm.equals("leftArm")?SurfaceRegion.Group.LEFT_ARM:SurfaceRegion.Group.RIGHT_ARM);
+        }
+        for(var box:chest){
+            boolean left=box.cube().point(.5,.5,.5).x()>torso.point(.5,.5,.5).x();
+            addCollisionRegion(collisionRegions,generated.grids().get(box.cube().id()),left?SurfaceRegion.Group.LEFT_OUTER:SurfaceRegion.Group.RIGHT_OUTER);
+        }
+        if(adaptivePhysics!=null)for(var segment:adaptivePhysics.segments()){
+            if(segment.role()!=ChestSegment.Role.OUTER)continue;
+            addCollisionRegion(collisionRegions,generated.grids().get(segment.cube().id()),
+                segment.side()==ChestSegment.Side.LEFT?SurfaceRegion.Group.LEFT_OUTER:SurfaceRegion.Group.RIGHT_OUTER);
+        }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty(),morph);
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty(),morph,List.copyOf(collisionRegions));
+    }
+    private static void addCollisionRegion(List<SurfaceRegion> out,LatticeGenerator.Grid grid,SurfaceRegion.Group group){
+        if(grid!=null)out.add(SurfaceRegion.grid(grid.cubeId(),group,grid.start(),grid.nx(),grid.ny(),grid.nz()));
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -314,7 +332,13 @@ public final class PlayerSoftBodyPreview {
                     RegionalForceDistributor.add(prepared.template(),simulation.forces(),node.id(),regional);
                 }
                 long start=System.nanoTime();
-                if(!mc.isPaused())MANAGER.advance(current,dt,pose,force,List.of());
+                boolean covered=config.on(Option.HIDE_ARMOR)&&player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
+                if(!mc.isPaused()){
+                    if(config.on(Option.SELF_COLLISION)&&!covered)
+                        MANAGER.advance(current,dt,pose,force,List.of(),s->SurfaceContactGenerator.detect(s.positions,
+                            prepared.collisionRegions(),config.get(Option.CONTACT_MARGIN)/1600.0,config.get(Option.CONTACT_LIMIT)));
+                    else MANAGER.advance(current,dt,pose,force,List.of());
+                }
                 solverMillis=(System.nanoTime()-start)*1e-6;
                 if(config.on(Option.METRICS))metrics=DEBUG.metrics(MANAGER.state(current).orElseThrow().body());else metrics=null;
                 lastWorld=world;lastTime=now;lastFrame=frame;

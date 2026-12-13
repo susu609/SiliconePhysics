@@ -135,21 +135,38 @@ remain pending.
 
 ## Phase 5 — Self-Collision
 
-- [ ] Collision group/filter: arms–chest and opposite Outer regions first.
+- [x] Collision group/filter: arms–chest and opposite Outer regions first.
   Exempt intentional Inner/Outer and torso support overlap, joints and
   cosmetic overlays. Do not treat the entire render mesh as colliders.
-- [ ] Broad-phase bounds and narrow-phase contact generation from surface
+- [x] Broad-phase bounds and narrow-phase contact generation from surface
   lattice samples and deformed faces; handle already-overlapping poses.
-- [ ] Weighted unilateral XPBD contact constraint between regions, refreshed
+- [x] Weighted unilateral XPBD contact constraint between regions, refreshed
   as the solver progresses. Existing node-plane CollisionConstraint is
   not yet a two-body contact implementation.
-- [ ] Non-bouncy contact, friction and animation-priority policy;
-  preserve held-item alignment and connected parts.
+- [x] Initial zero-restitution normal velocity correction.
+- [ ] Friction, animation-priority policy and in-game hand/joint checks.
 - [ ] Bound contacts, handle fast movement, test rest contact, arm swing,
   opposite-side contact, extreme dimensions and solver convergence.
 - [ ] Extend to other limb/body pairs with joint exemptions.
-- [ ] F8 controls and debug contact points/normals/penetration depth.
+- [x] Experimental F8 toggle, contact margin and per-pair limit.
+- [ ] Debug contact points/normals/penetration depth.
 - [ ] World collision is a separate follow-up, not part of first delivery.
+
+Phase 5 partial implementation: oriented lattice boundary triangles,
+node and triangle-centroid samples, AABB broad phase, nearest-triangle
+barycentric contacts and winding-number interior test. Contacts are
+refreshed each solver iteration with a bounded number of deepest contacts
+per pair, two-way hard XPBD projection, and a normal velocity correction
+to suppress artificial restitution. The initial scope is arms versus
+Outer and opposite Outer regions (Inner/joints/overlays excluded). F8
+Self-collision is OFF by default; armor-hidden chest disables contacts.
+SelfCollisionTest passed on dependency-free Java, including detection,
+group exclusions, contact limit, inverse-mass correction, finite solver
+step and per-iteration refresh. No continuous collision, exact edge-edge
+contact, friction, arm-priority, full-body pair expansion, debug contact
+display or actual performance/runtime validation. The discrete winding
+test assumes a closed, non-inverted boundary; highly deformed shapes can
+remain problematic.
 
 ## Phase 6 — Character UI
 

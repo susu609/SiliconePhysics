@@ -45,7 +45,6 @@ public final class SoftBodyConfigScreen extends Screen {
         new Planned(Tab.GEOMETRY,"Recalculate normals (always on)"),
         new Planned(Tab.MOTION,"Landing impulse"),
         new Planned(Tab.COLLISION,"World collision"),
-        new Planned(Tab.COLLISION,"Self-collision"),
         new Planned(Tab.COLLISION,"Armor resistance"),
         new Planned(Tab.COLLISION,"Maximum deformation"),
         new Planned(Tab.PERFORMANCE,"Automatic LOD")

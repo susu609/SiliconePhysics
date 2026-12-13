@@ -62,6 +62,9 @@ public final class SoftBodyConfig {
         USE_RELEASE(Tab.MOTION,"Charged use end response","%",0,200,5,100),
         ANIM_MAX(Tab.MOTION,"Animation acceleration cap","b/s2",10,120,5,60),
         GRAVITY(Tab.MOTION,"Gravity","%",0,100,5,0),
+        SELF_COLLISION(Tab.COLLISION,"Self-collision (experimental)",0),
+        CONTACT_MARGIN(Tab.COLLISION,"Contact margin","px",0,25,1,5),
+        CONTACT_LIMIT(Tab.COLLISION,"Contacts per pair","",4,32,4,16),
         HZ(Tab.PERFORMANCE,"Simulation frequency","Hz",30,240,30,120),
         ITERATIONS(Tab.PERFORMANCE,"Solver iterations","",1,16,1,4),
         SUBSTEPS(Tab.PERFORMANCE,"Max substeps","",1,16,1,8),
@@ -89,7 +92,7 @@ public final class SoftBodyConfig {
             if(toggle)return n==1?"ON":"OFF";
             if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";case 3->"Anchored";default->throw new IllegalArgumentException("texture mode");};
             if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
-            if(this==INNER_GAP||this==OUTER_GAP||this==SIZE_PX||this==THRESHOLD_PX)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
+            if(this==CONTACT_MARGIN||this==INNER_GAP||this==OUTER_GAP||this==SIZE_PX||this==THRESHOLD_PX)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
             if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             return n+(unit.isEmpty()?"":" "+unit);
         }
