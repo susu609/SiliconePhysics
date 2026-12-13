@@ -14,6 +14,7 @@ import org.joml.Vector3f;
 import net.susu609.siliconephysics.softbody.client.adapter.VanillaModelAdapter;
 import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
+import net.susu609.siliconephysics.softbody.constraint.Constraint;
 import net.susu609.siliconephysics.softbody.geometry.*;
 import net.susu609.siliconephysics.softbody.client.render.MeshGenerator.*;
 import java.util.*;
@@ -28,7 +29,7 @@ public final class PlayerSoftBodyPreview {
     private static final MeshDeformer DEFORMER=new MeshDeformer();
     private static final Map<PlayerModel<?>,Prepared> CACHE=new WeakHashMap<>();
     private static final Map<String,String> OVERLAYS=Map.of("hat","head","jacket","body","leftSleeve","leftArm","rightSleeve","rightArm","leftPants","leftLeg","rightPants","rightLeg");
-    private record Surface(String part,Quad quad,double offset){}
+    private record Surface(String part,Quad quad,double offset,boolean chest){}
     private record Prepared(SoftBodyTemplate template,List<Surface> surfaces){}
     private static UUID current;
     private static Object level;
@@ -54,7 +55,13 @@ public final class PlayerSoftBodyPreview {
     }
     private static Prepared prepare(PlayerModel<?> model){
         var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
-        var generated=new LatticeGenerator().generate(base.geometry(),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT);
+        List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
+        var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
+        List<BreastModelBox> chest=Boolean.getBoolean("siliconephysics.chestPreview")&&torso!=null
+            ?BreastModelBox.fit(torso,BreastModelBox.Front.NEGATIVE_Z,BreastModelBox.Profile.DEFAULT):List.of();
+        for(var box:chest)solids.add(box.cube());
+        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT);
+        List<Constraint> constraints=new ArrayList<>(generated.template().constraints());
         Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
         List<Surface> surfaces=new ArrayList<>();
         for(var c:base.geometry().cubes()){
@@ -67,14 +74,31 @@ public final class PlayerSoftBodyPreview {
             double offset=Math.max(0,(c.size().x()-b.size().x())/2);
             addFaces(surfaces,c.part(),c,overlay.faces().get(c.id()),generated.grids().get(b.id()),offset);
         }
-        return new Prepared(generated.template(),List.copyOf(surfaces));
+        for(var box:chest){
+            var own=generated.grids().get(box.cube().id());
+            var parent=generated.grids().get(torso.id());
+            constraints.addAll(box.attachments(own,parent,1e-8));
+            addFaces(surfaces,torso.part(),box.cube(),box.faces(base.faces().get(torso.id())),own,0,true);
+            // The garment reuses the same physics lattice; it never adds duplicate mass.
+            for(var garment:overlay.geometry().cubes()){
+                if(!garment.part().equals("jacket"))continue;
+                double offset=Math.max(0,(garment.size().x()-torso.size().x())/2);
+                addFaces(surfaces,garment.part(),box.cube(),box.faces(overlay.faces().get(garment.id())),own,offset,true);
+            }
+        }
+        var original=generated.template();
+        var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
+        return new Prepared(template,List.copyOf(surfaces));
     }
     private static void addFaces(List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
+        addFaces(out,part,c,faces,grid,offset,false);
+    }
+    private static void addFaces(List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset,boolean chest){
         for(var q:faces){
             Vec3 size=c.size(),a=q.get(0).coordinate(),b=q.get(1).coordinate(),d=q.get(3).coordinate();
             int nx=Math.max(1,(int)Math.ceil(scaledLength(b.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
             int ny=Math.max(1,(int)Math.ceil(scaledLength(d.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
-            for(Quad quad:GENERATOR.subdivide(grid,q.get(0),q.get(1),q.get(2),q.get(3),nx,ny))out.add(new Surface(part,quad,offset));
+            for(Quad quad:GENERATOR.subdivide(grid,q.get(0),q.get(1),q.get(2),q.get(3),nx,ny))out.add(new Surface(part,quad,offset,chest));
         }
     }
     private static double scaledLength(Vec3 v,Vec3 size){return new Vec3(v.x()*size.x(),v.y()*size.y(),v.z()*size.z()).length();}
@@ -106,7 +130,9 @@ public final class PlayerSoftBodyPreview {
                 lastWorld=world;lastVelocity=velocity;lastTime=now;lastFrame=frame;
             }
             var state=MANAGER.state(current).orElseThrow();
+            boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
             for(Surface surface:prepared.surfaces()){
+                if(surface.chest()&&chestCovered)continue;
                 ModelPart part=parts.get(surface.part());if(part==null||!part.visible||part.skipDraw)continue;
                 var vertices=DEFORMER.deform(surface.quad(),state.body(),state.clock().alpha());
                 for(int i=0;i<vertices.length;i++){
