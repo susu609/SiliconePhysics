@@ -31,7 +31,32 @@ public final class SoftBodySmokeTest {
         var clock=new SimulationClock(SoftBodySettings.DEFAULT);
         check(clock.advance(1.0,()->{})==8,"substep cap");
         adaptiveChest();
+        configuration();
         System.out.println("SoftBody smoke test passed: "+metrics);
+    }
+    static void configuration(){
+        var config=new net.susu609.siliconephysics.softbody.config.SoftBodyConfig();
+        var defaults=new net.susu609.siliconephysics.softbody.config.SoftBodyConfig(config);
+        check(config.settings().equals(SoftBodySettings.DEFAULT),"config settings defaults");
+        check(Math.abs(config.material().density()-SoftBodyMaterial.SILICONE.density())<1e-9,"density default");
+        check(Math.abs(config.material().poseCompliance()-SoftBodyMaterial.SILICONE.poseCompliance())<1e-12,"pose compliance default");
+        check(config.profile().equals(BreastModelBox.Profile.DEFAULT),"chest profile defaults");
+        var gap=net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option.GAP;
+        var width=net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option.WIDTH;
+        var top=net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option.TOP;
+        var height=net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option.HEIGHT;
+        var metrics=net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option.METRICS;
+        config.set(metrics,0);
+        check(config.sameTemplate(defaults),"debug changes preserve template");
+        config.set(gap,20);config.set(width,47);
+        check(config.get(width)==40,"width bound");
+        config.set(top,66);config.set(height,88);
+        check(config.get(height)==34,"height bound");
+        config.profile();
+        check(!config.sameTemplate(defaults),"geometry changes invalidate template");
+        config.reset(net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Tab.BODY);
+        check(config.profile().equals(defaults.profile()),"profile reset");
+        check(defaults.on(metrics),"snapshot independent");
     }
     static void adaptiveChest(){
         var profile=BreastModelBox.Profile.DEFAULT;
