@@ -60,6 +60,12 @@ public final class SoftBodyConfigManager {
         }
     }
     public static CharacterProfile selectedProfile(){current();return selectedProfile;}
+    public static void setSkinProfile(SkinProfile skin)throws IOException{
+        CharacterStore repo=requireStore();
+        CharacterProfile next=selectedProfile.withSkin(skin);repo.save(next);
+        if(!next.skin().equals(selectedProfile.skin()))templateRevision++;
+        selectedProfile=next;
+    }
     public static BodyMorph bodyMorph(){var p=selectedProfile();return p==null?BodyMorph.DEFAULT:p.body();}
     public static void setBodyMorph(BodyMorph body)throws IOException{
         CharacterStore repo=requireStore();

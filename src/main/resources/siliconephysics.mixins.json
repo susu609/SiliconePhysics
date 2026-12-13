@@ -7,7 +7,8 @@
   "client": [
     "client.LivingEntityRendererMixin",
     "client.PlayerModelMixin",
-    "client.CameraMixin"
+    "client.CameraMixin",
+    "client.AbstractClientPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

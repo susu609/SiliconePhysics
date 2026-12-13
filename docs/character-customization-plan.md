@@ -69,16 +69,30 @@ Morph currently requires the enabled local-player soft-body renderer.
 
 ## Phase 3 — Skin Library
 
-- [ ] Account skin, nine vanilla defaults (Steve, Alex, Noor, Sunny, Ari,
+- [x] Account skin, nine vanilla defaults (Steve, Alex, Noor, Sunny, Ari,
   Zuri, Makena, Kai, Efe; verify available 1.20.1 resources and variants),
   and local PNG files in config/siliconephysics/skins/.
-- [ ] Support 64x64 PNG and validated legacy 64x32 conversion.
-- [ ] Explicit classic/slim selection; choose model and skin consistently.
-- [ ] File scanning, thumbnails, name search, refresh and open-folder action.
-- [ ] Client texture registration/cache, resource reload, cleanup and
+- [x] Support 64x64 PNG and validated legacy 64x32 conversion.
+- [x] Explicit classic/slim selection for local and default skins; choose model and skin consistently.
+- [x] Local file scanning and texture refresh API.
+- [ ] Thumbnails, name search, refresh/open-folder UI.
+- [x] Client texture registration/cache, resource reload, cleanup and
   missing/corrupt image fallback; no texture creation per frame.
-- [ ] Preserve transparent outer layers and asymmetric artwork; local
+- [x] Preserve transparent outer layers and asymmetric artwork; local
   appearance is not automatically shared with other players.
+
+Phase 3 implementation: LocalSkinLibrary scans PNG basenames and validates
+headers before decoding (1 MiB maximum, 64x32 or 64x64 only). Legacy limbs
+are mirrored into the modern layout; base opacity and overlay alpha are
+handled independently. LocalSkinLibraryTest passed, including malformed
+files, traversal rejection and asymmetric legacy samples. The client cache
+resolves one active texture and matching renderer model, checks vanilla
+resource availability, and releases dynamic textures on change/reload/logout.
+Invalid selection falls back to the account. Account mode uses the account
+model; legacy skins use Classic. Default resource names follow 1.20.1
+wide/slim paths; actual packaged resources and runtime mixins are unverified.
+F8 skin selection and thumbnails remain Phase 6. Profile skin can be set
+through the manager API or saved file.
 
 ## Phase 4 — Chest V4
 

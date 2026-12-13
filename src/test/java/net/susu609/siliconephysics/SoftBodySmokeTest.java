@@ -40,6 +40,7 @@ public final class SoftBodySmokeTest {
         SidePanelLayoutTest.run();
         ConfigOrbitCameraTest.run();
         BodyMorphLayoutTest.run();
+        try{LocalSkinLibraryTest.run();}catch(java.io.IOException ex){throw new AssertionError("local skin regression",ex);}
         try{CharacterStoreTest.run();}catch(java.io.IOException ex){throw new AssertionError("character store regression",ex);}
         adaptiveChest();
         configuration();
