@@ -16,6 +16,7 @@ legacyForge {
         client {
             client()
             jvmArgument '-Dsiliconephysics.playerPreview=true'
+            jvmArgument '-Dsiliconephysics.chestPreview=true'
         }
         server {
             server()
