@@ -16,6 +16,10 @@ public final class SoftBodyConfig {
         VOLUME(Tab.MATERIAL,"Volume compliance","x1e-9",0,100,1,10),
         POSE(Tab.MATERIAL,"Pose compliance","x1e-6",0,1000,10,200),
         ATTACHMENT(Tab.MATERIAL,"Surface attachment","x1e-9",0,100,1,10),
+        JOINT(Tab.MATERIAL,"Joint surface compliance","x1e-9",0,100,1,0),
+        CHEST_STRETCH(Tab.MATERIAL,"Chest stretch softness","x",1,100,1,25),
+        CHEST_POSE(Tab.MATERIAL,"Chest pose softness","x",1,100,1,50),
+        CHEST_DAMPING(Tab.MATERIAL,"Chest damping","%",10,150,5,50),
         DAMPING(Tab.MATERIAL,"Damping","/s",0,250,5,70),
         NODE(Tab.GEOMETRY,"Node spacing","px",1,8,1,4),
         MESH(Tab.GEOMETRY,"Mesh spacing","px",1,4,1,2),
@@ -26,11 +30,13 @@ public final class SoftBodyConfig {
         GAP(Tab.BODY,"Center gap","%",0,20,1,6),
         FRONT(Tab.BODY,"Positive Z front",0),
         MOTION(Tab.MOTION,"Motion intensity","%",0,200,5,100),
+        CHEST_MOTION(Tab.MOTION,"Chest inertia","%",0,300,5,200),
+        WALK(Tab.MOTION,"Chest walking response","%",0,300,5,100),
         GRAVITY(Tab.MOTION,"Gravity","%",0,100,5,0),
         HZ(Tab.PERFORMANCE,"Simulation frequency","Hz",30,240,30,120),
         ITERATIONS(Tab.PERFORMANCE,"Solver iterations","",1,16,1,4),
         SUBSTEPS(Tab.PERFORMANCE,"Max substeps","",1,16,1,8),
-        MAX_NODES(Tab.PERFORMANCE,"Node budget","",64,1024,64,256),
+        MAX_NODES(Tab.PERFORMANCE,"Node budget","",128,1024,64,256),
         RESET(Tab.PERFORMANCE,"Teleport reset distance","blocks",1,16,1,3),
         METRICS(Tab.DEBUG,"Show solver metrics",1),
         WIREFRAME(Tab.DEBUG,"Render wireframe",0),
@@ -84,6 +90,12 @@ public final class SoftBodyConfig {
         return new SoftBodyMaterial(get(Option.DENSITY),get(Option.STRETCH)*1e-6,
             get(Option.VOLUME)*1e-9,get(Option.POSE)*1e-6,
             SoftBodyMaterial.SILICONE.jointCompliance(),get(Option.DAMPING)/10.0);
+    }
+    public SoftBodyMaterial chestMaterial(){
+        var m=material();
+        return new SoftBodyMaterial(m.density(),m.stretchCompliance()*get(Option.CHEST_STRETCH),
+            m.volumeCompliance(),m.poseCompliance()*get(Option.CHEST_POSE),m.jointCompliance(),
+            m.damping()*get(Option.CHEST_DAMPING)/100.0);
     }
     public SoftBodySettings settings(){
         return new SoftBodySettings(get(Option.NODE)/16.0,get(Option.MESH)/16.0,get(Option.MAX_NODES),
