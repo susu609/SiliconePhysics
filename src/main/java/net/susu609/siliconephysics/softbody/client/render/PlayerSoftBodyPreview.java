@@ -2,6 +2,11 @@ package net.susu609.siliconephysics.softbody.client.render;
 
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.susu609.siliconephysics.softbody.config.*;
+import net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option;
+import net.susu609.siliconephysics.softbody.client.debug.SoftBodyDebugRenderer;
+import net.susu609.siliconephysics.softbody.client.debug.SoftBodyDebugLines;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -37,11 +42,17 @@ public final class PlayerSoftBodyPreview {
     private static long frame,lastFrame=-1,lastTime;
     private static Vec3 lastWorld,lastVelocity=Vec3.ZERO;
     private static boolean failed;
+    private static long revision=-1;
+    private static double solverMillis;
+    private static SoftBodyDebugRenderer.Metrics metrics;
+    private static final SoftBodyDebugRenderer DEBUG=new SoftBodyDebugRenderer();
+    public record DebugSnapshot(SoftBodyDebugRenderer.Metrics metrics,double solverMillis){}
+    public static Optional<DebugSnapshot> debugSnapshot(){return metrics==null?Optional.empty():Optional.of(new DebugSnapshot(metrics,solverMillis));}
     @SubscribeEvent public static void renderTick(TickEvent.RenderTickEvent event){
         if(event.phase==TickEvent.Phase.START){
             frame++;
             if(level!=Minecraft.getInstance().level){
-                MANAGER.clear();CACHE.clear();level=Minecraft.getInstance().level;current=null;active=null;lastWorld=null;lastFrame=-1;failed=false;
+                MANAGER.clear();CACHE.clear();level=Minecraft.getInstance().level;current=null;active=null;lastWorld=null;lastFrame=-1;failed=false;metrics=null;
             }
         }
     }
@@ -53,68 +64,74 @@ public final class PlayerSoftBodyPreview {
     private static Map<String,ModelPart> outer(PlayerModel<?> m){
         return Map.of("hat",m.hat,"jacket",m.jacket,"leftSleeve",m.leftSleeve,"rightSleeve",m.rightSleeve,"leftPants",m.leftPants,"rightPants",m.rightPants);
     }
-    private static Prepared prepare(PlayerModel<?> model){
+    private static Prepared prepare(PlayerModel<?> model,SoftBodyConfig config){
         var base=ADAPTER.capture(body(model));var overlay=ADAPTER.capture(outer(model));
         List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
         var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
-        List<BreastModelBox> chest=Boolean.getBoolean("siliconephysics.chestPreview")&&torso!=null
-            ?BreastModelBox.fit(torso,BreastModelBox.Front.NEGATIVE_Z,BreastModelBox.Profile.DEFAULT):List.of();
+        List<BreastModelBox> chest=config.on(Option.CHEST)&&torso!=null
+            ?BreastModelBox.fit(torso,config.front(),config.profile()):List.of();
         for(var box:chest)solids.add(box.cube());
-        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),SoftBodyMaterial.SILICONE,SoftBodySettings.DEFAULT);
+        var generated=new LatticeGenerator().generate(new ModelGeometry(solids),config.material(),config.settings());
         List<Constraint> constraints=new ArrayList<>(generated.template().constraints());
         Map<String,ModelGeometry.Cube> boxes=new HashMap<>();
         List<Surface> surfaces=new ArrayList<>();
         for(var c:base.geometry().cubes()){
             if(!generated.grids().containsKey(c.id()))continue;
             if(boxes.put(c.part(),c)!=null)throw new IllegalArgumentException("preview supports one cube per part");
-            addFaces(surfaces,c.part(),c,base.faces().get(c.id()),generated.grids().get(c.id()),0);
+            addFaces(config,surfaces,c.part(),c,base.faces().get(c.id()),generated.grids().get(c.id()),0);
         }
         for(var c:overlay.geometry().cubes()){
             var b=boxes.get(OVERLAYS.get(c.part()));if(b==null)continue;
             double offset=Math.max(0,(c.size().x()-b.size().x())/2);
-            addFaces(surfaces,c.part(),c,overlay.faces().get(c.id()),generated.grids().get(b.id()),offset);
+            addFaces(config,surfaces,c.part(),c,overlay.faces().get(c.id()),generated.grids().get(b.id()),offset);
         }
         for(var box:chest){
             var own=generated.grids().get(box.cube().id());
             var parent=generated.grids().get(torso.id());
-            constraints.addAll(box.attachments(own,parent,1e-8));
-            addFaces(surfaces,torso.part(),box.cube(),box.faces(base.faces().get(torso.id())),own,0,true);
+            constraints.addAll(box.attachments(own,parent,config.get(Option.ATTACHMENT)*1e-9));
+            addFaces(config,surfaces,torso.part(),box.cube(),box.faces(base.faces().get(torso.id())),own,0,true);
             // The garment reuses the same physics lattice; it never adds duplicate mass.
             for(var garment:overlay.geometry().cubes()){
                 if(!garment.part().equals("jacket"))continue;
                 double offset=Math.max(0,(garment.size().x()-torso.size().x())/2);
-                addFaces(surfaces,garment.part(),box.cube(),box.faces(overlay.faces().get(garment.id())),own,offset,true);
+                addFaces(config,surfaces,garment.part(),box.cube(),box.faces(overlay.faces().get(garment.id())),own,offset,true);
             }
         }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
         return new Prepared(template,List.copyOf(surfaces));
     }
-    private static void addFaces(List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
-        addFaces(out,part,c,faces,grid,offset,false);
+    private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
+        addFaces(config,out,part,c,faces,grid,offset,false);
     }
-    private static void addFaces(List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset,boolean chest){
+    private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset,boolean chest){
         for(var q:faces){
             Vec3 size=c.size(),a=q.get(0).coordinate(),b=q.get(1).coordinate(),d=q.get(3).coordinate();
-            int nx=Math.max(1,(int)Math.ceil(scaledLength(b.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
-            int ny=Math.max(1,(int)Math.ceil(scaledLength(d.sub(a),size)/SoftBodySettings.DEFAULT.meshSpacing()));
+            int nx=Math.max(1,(int)Math.ceil(scaledLength(b.sub(a),size)/config.settings().meshSpacing()));
+            int ny=Math.max(1,(int)Math.ceil(scaledLength(d.sub(a),size)/config.settings().meshSpacing()));
             for(Quad quad:GENERATOR.subdivide(grid,q.get(0),q.get(1),q.get(2),q.get(3),nx,ny))out.add(new Surface(part,quad,offset,chest));
         }
     }
     private static double scaledLength(Vec3 v,Vec3 size){return new Vec3(v.x()*size.x(),v.y()*size.y(),v.z()*size.z()).length();}
     public static boolean render(AbstractClientPlayer player,PlayerModel<?> model,float partialTick,PoseStack stack,
-                                 VertexConsumer consumer,int light,int overlay,float r,float g,float b,float a){
+                                 VertexConsumer consumer,MultiBufferSource buffers,int light,int overlay,float r,float g,float b,float a){
         Minecraft mc=Minecraft.getInstance();
-        if(failed||!Boolean.getBoolean("siliconephysics.playerPreview")||player!=mc.player||player.isSpectator()||model.young)return false;
+        SoftBodyConfig config=SoftBodyConfigManager.current();
+        long nextRevision=SoftBodyConfigManager.templateRevision();
+        if(revision!=nextRevision){
+            revision=nextRevision;CACHE.clear();MANAGER.clear();active=null;current=null;lastWorld=null;
+            failed=false;metrics=null;lastFrame=-1;
+        }
+        if(failed||!config.on(Option.ENABLED)||!config.on(Option.PLAYER)||player!=mc.player||player.isSpectator()||model.young){metrics=null;return false;}
         List<MeshDeformer.SurfaceVertex[]> output=new ArrayList<>();
         try {
-            Prepared prepared=CACHE.computeIfAbsent(model,PlayerSoftBodyPreview::prepare);
+            Prepared prepared=CACHE.computeIfAbsent(model,m->prepare(m,config));
             Map<String,ModelPart> parts=body(model);parts.putAll(outer(model));
             Map<String,Matrix4f> transforms=ADAPTER.transforms(body(model));
             Function<SoftBodyTemplate.Node,Vec3> pose=n->VanillaModelAdapter.transform(transforms.get(n.part()),n.local());
             var pos=player.getPosition(partialTick);Vec3 world=new Vec3(pos.x,pos.y,pos.z);
             long now=System.nanoTime();
-            if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>3){
+            if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>config.settings().resetDistance()){
                 MANAGER.clear();current=player.getUUID();active=prepared;
                 MANAGER.enable(current,prepared.template(),pose);lastWorld=world;lastVelocity=Vec3.ZERO;lastTime=now;lastFrame=-1;
             }
@@ -126,13 +143,18 @@ public final class PlayerSoftBodyPreview {
                 double yaw=Math.toRadians(player.yBodyRot),cos=Math.cos(yaw),sin=Math.sin(yaw);
                 Vec3 force=new Vec3(dv.x()*cos+dv.z()*sin,dv.y(),dv.x()*sin-dv.z()*cos);
                 double length=force.length();if(length>40)force=force.mul(40/length);
+                force=force.mul(config.get(Option.MOTION)/100.0).add(new Vec3(0,9.81*config.get(Option.GRAVITY)/100.0,0));
+                long start=System.nanoTime();
                 if(!mc.isPaused())MANAGER.advance(current,dt,pose,force,List.of());
+                solverMillis=(System.nanoTime()-start)*1e-6;
+                if(config.on(Option.METRICS))metrics=DEBUG.metrics(MANAGER.state(current).orElseThrow().body());else metrics=null;
                 lastWorld=world;lastVelocity=velocity;lastTime=now;lastFrame=frame;
             }
             var state=MANAGER.state(current).orElseThrow();
             boolean chestCovered=player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
             for(Surface surface:prepared.surfaces()){
-                if(surface.chest()&&chestCovered)continue;
+                if(surface.chest()&&chestCovered&&config.on(Option.HIDE_ARMOR))continue;
+                if(OVERLAYS.containsKey(surface.part())&&!config.on(Option.SKIN))continue;
                 ModelPart part=parts.get(surface.part());if(part==null||!part.visible||part.skipDraw)continue;
                 var vertices=DEFORMER.deform(surface.quad(),state.body(),state.clock().alpha());
                 for(int i=0;i<vertices.length;i++){
@@ -141,7 +163,7 @@ public final class PlayerSoftBodyPreview {
                 output.add(vertices);
             }
         } catch(RuntimeException ex){
-            failed=true;com.mojang.logging.LogUtils.getLogger().error("SiliconePhysics preview disabled; falling back to vanilla",ex);return false;
+            failed=true;metrics=null;com.mojang.logging.LogUtils.getLogger().error("SiliconePhysics preview disabled; falling back to vanilla",ex);return false;
         }
         PoseStack.Pose matrix=stack.last();
         for(var quad:output)for(var v:quad){
@@ -150,6 +172,10 @@ public final class PlayerSoftBodyPreview {
             if(normal.lengthSquared()>1e-12f)normal.normalize();
             consumer.vertex(matrix.pose(),(float)point.x(),(float)point.y(),(float)point.z()).color(r,g,b,a)
                 .uv((float)v.u(),(float)v.v()).overlayCoords(overlay).uv2(light).normal(normal.x,normal.y,normal.z).endVertex();
+        }
+        if(config.on(Option.WIREFRAME)||config.on(Option.NODES)||config.on(Option.CONSTRAINTS)||config.on(Option.TARGETS)){
+            var state=MANAGER.state(current).orElseThrow();
+            SoftBodyDebugLines.render(config,state.body(),state.clock().alpha(),stack,buffers,output);
         }
         return true;
     }
