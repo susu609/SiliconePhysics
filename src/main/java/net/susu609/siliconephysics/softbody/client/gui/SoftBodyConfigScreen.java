@@ -101,7 +101,7 @@ public final class SoftBodyConfigScreen extends Screen {
             .bounds(left+4,controls+42,navWidth-8,18).build());
         addRenderableWidget(Button.builder(Component.literal("Close"),b->onClose())
             .bounds(left+4,controls+63,navWidth-8,18).build());
-        var options=Arrays.stream(Option.values()).filter(o->o.tab==tab).toList();
+        var options=Arrays.stream(Option.values()).filter(o->o.tab==tab&&draft.visible(o)).toList();
         var planned=PLANNED.stream().filter(p->p.tab()==tab).toList();
         rows=options.size()+planned.size();
         pageSize=Math.max(1,(panelHeight-76)/ROW);
@@ -119,6 +119,7 @@ public final class SoftBodyConfigScreen extends Screen {
                     Button b=Button.builder(message(o),btn->{
                         draft.set(o,draft.on(o)?0:1);
                         btn.setMessage(message(o));changed();
+                        if(o==Option.ADAPTIVE_CHEST){page=0;rebuild();}
                     }).bounds(settingsX,y,settingsWidth,20).build();
                     addRenderableWidget(b);
                 }else{

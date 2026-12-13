@@ -19,7 +19,7 @@ public final class ChestGeometryPanel {
     public static Preview create(SoftBodyConfig config){
         var p=config.profile();
         var result=config.on(Option.CHEST)?AdaptiveChestGeometry.fit(TORSO,config.on(Option.FRONT),
-            p.width(),p.height(),p.depth(),p.top(),config.adaptiveProfile()):new AdaptiveChestGeometry.Result(List.of(),false);
+            p.width(),p.height(),p.depth(),p.top(),config.pixelProfile()):new AdaptiveChestGeometry.Result(List.of(),false);
         List<Shape> front=new ArrayList<>(),side=new ArrayList<>();
         front.add(front(TORSO,0xFF647C90));side.add(side(TORSO,config.on(Option.FRONT),0xFF647C90));
         // Paint Inner before Outer. The side view shows one symmetric chain.

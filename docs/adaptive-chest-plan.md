@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–6 implemented; standalone configuration, geometry, physics and mesh regressions passed. Experimental adaptive player rendering and staged F8 controls are wired, but Forge/runtime verification and visual approval remain pending.
+Status: V3 phases A–E implemented; standalone V3 and V2 regression suites passed. Forge build, runtime review and visual approval remain pending. See [Adaptive Chest V3](adaptive-chest-v3.md). Historical V2 phases below document the original implementation.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract

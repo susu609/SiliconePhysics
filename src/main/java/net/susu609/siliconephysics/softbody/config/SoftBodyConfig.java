@@ -5,6 +5,7 @@ import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.client.render.BreastModelBox;
 import net.susu609.siliconephysics.softbody.geometry.AdaptiveChestProfile;
 import net.susu609.siliconephysics.softbody.client.render.uv.ChestUVMapper;
+import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 
 /** A detached configuration snapshot. All UI values are integers in explicit display units. */
 public final class SoftBodyConfig {
@@ -20,6 +21,8 @@ public final class SoftBodyConfig {
         POSE(Tab.MATERIAL,"Pose compliance","x1e-6",0,1000,10,200),
         ATTACHMENT(Tab.MATERIAL,"Surface attachment","x1e-9",0,100,1,10),
         JOINT(Tab.MATERIAL,"Joint surface compliance","x1e-9",0,100,1,0),
+        FIRMNESS(Tab.MATERIAL,"Chest firmness","%",0,100,5,75),
+        HEAVY_DAMPING(Tab.MATERIAL,"Chest damping","%",50,250,5,125),
         CHEST_STRETCH(Tab.MATERIAL,"Chest stretch softness","x",1,100,1,25),
         CHEST_POSE(Tab.MATERIAL,"Chest pose softness","x",1,100,1,50),
         CHEST_DAMPING(Tab.MATERIAL,"Chest damping","%",10,150,5,50),
@@ -27,8 +30,13 @@ public final class SoftBodyConfig {
         NODE(Tab.GEOMETRY,"Node spacing","px",1,8,1,4),
         MESH(Tab.GEOMETRY,"Mesh spacing","px",1,4,1,2),
         ADAPTIVE_CHEST(Tab.BODY,"Adaptive chest",1),
-        CHEST_SIZE(Tab.BODY,"Size","%",0,300,1,100),
-        INNER_THRESHOLD(Tab.BODY,"Inner threshold","%",80,200,5,100),
+        CHEST_SIZE(Tab.BODY,"V2 size","%",0,300,1,100),
+        SIZE_PX(Tab.BODY,"Size","px",0,1400,25,400),
+        ASPECT_RATIO(Tab.BODY,"Height / width","%",50,150,5,100),
+        DEPTH_RATIO(Tab.BODY,"Depth ratio","%",10,100,5,80),
+        INNER_THRESHOLD(Tab.BODY,"V2 threshold","%",80,200,5,100),
+        THRESHOLD_PX(Tab.BODY,"Inner threshold","px",400,1200,25,800),
+        INNER_GROWTH(Tab.BODY,"Inner growth","%",50,150,5,100),
         INNER_TILT(Tab.BODY,"Inner tilt","deg",200,700,25,575),
         OUTER_TILT(Tab.BODY,"Outer tilt","deg",0,450,25,200),
         EDGE_OVERLAP(Tab.BODY,"Edge overlap","%",10,70,5,25),
@@ -42,6 +50,8 @@ public final class SoftBodyConfig {
         GAP(Tab.BODY,"Legacy center gap","%",0,20,1,6),
         FRONT(Tab.BODY,"Positive Z front",0),
         MOTION(Tab.MOTION,"Motion intensity","%",0,200,5,100),
+        WEIGHT_RESPONSE(Tab.MOTION,"Weight response","%",0,200,5,100),
+        BOUNCE_INTENSITY(Tab.MOTION,"Bounce intensity","%",0,100,5,35),
         CHEST_MOTION(Tab.MOTION,"Chest inertia","%",0,300,5,200),
         WALK(Tab.MOTION,"Chest walking response","%",0,300,5,100),
         ANIMATION(Tab.MOTION,"Animation response","%",0,300,5,150),
@@ -78,7 +88,7 @@ public final class SoftBodyConfig {
             if(toggle)return n==1?"ON":"OFF";
             if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";default->throw new IllegalArgumentException("texture mode");};
             if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
-            if(this==INNER_GAP||this==OUTER_GAP)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
+            if(this==INNER_GAP||this==OUTER_GAP||this==SIZE_PX||this==THRESHOLD_PX)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
             if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             return n+(unit.isEmpty()?"":" "+unit);
         }
@@ -113,7 +123,21 @@ public final class SoftBodyConfig {
             result.set(option,parsed.getOrDefault(option.key(),option==Option.ADAPTIVE_CHEST?0:option.initial));
         for(var option:List.of(Option.WIDTH,Option.HEIGHT))
             result.set(option,parsed.getOrDefault(option.key(),option.initial));
+        // Preserve existing explicit V3 values; approximate the old percentage only once.
+        if(!parsed.containsKey(Option.SIZE_PX.key())&&parsed.containsKey(Option.CHEST_SIZE.key())){
+            result.set(Option.SIZE_PX,(int)Math.round(400*Math.sqrt(result.get(Option.CHEST_SIZE)/100.0)));
+        }
         return result;
+    }
+    public boolean visible(Option o){
+        if(o==Option.CHEST_SIZE||o==Option.INNER_THRESHOLD)return false;
+        boolean adaptive=on(Option.ADAPTIVE_CHEST);
+        return switch(o){
+            case SIZE_PX,ASPECT_RATIO,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
+                EDGE_OVERLAP,OUTER_GAP,INNER_GAP,TEXTURE_MODE,FIRMNESS,HEAVY_DAMPING,WEIGHT_RESPONSE,BOUNCE_INTENSITY -> adaptive;
+            case WIDTH,HEIGHT,DEPTH,GAP,CHEST_STRETCH,CHEST_POSE,CHEST_DAMPING,CHEST_MOTION,WALK,ANIMATION,ANIM_MAX -> !adaptive;
+            default -> true;
+        };
     }
     public void reset(Tab tab){
         // Reset coupled proportions atomically.
@@ -142,6 +166,16 @@ public final class SoftBodyConfig {
         return new AdaptiveChestProfile(get(Option.CHEST_SIZE),get(Option.INNER_THRESHOLD),
             get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
             get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0);
+    }
+    public AdaptiveChestProfile pixelProfile(){
+        return AdaptiveChestProfile.pixels(get(Option.SIZE_PX)/100.0,get(Option.THRESHOLD_PX)/100.0,
+            get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
+            get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0,get(Option.ASPECT_RATIO)/100.0,
+            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0);
+    }
+    public SoftBodyMaterial heavyChestMaterial(){
+        return HeavyChestMotion.material(material(),get(Option.SIZE_PX)/100.0,
+            get(Option.FIRMNESS)/100.0,get(Option.HEAVY_DAMPING)/100.0);
     }
     public ChestUVMapper.Mode textureMode(){
         return switch(get(Option.TEXTURE_MODE)){

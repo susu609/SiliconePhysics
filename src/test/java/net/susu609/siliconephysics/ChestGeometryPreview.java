@@ -16,7 +16,7 @@ public final class ChestGeometryPreview {
     private record Solid(Cube cube,String color,boolean inner){}
     private record Options(Path output,double[] sizes,double threshold,double innerTilt,double outerTilt,
             double overlap,double innerGap,double outerGap,double width,double height,double depth,double top,
-            boolean positiveZ,Set<String> flags){}
+            boolean positiveZ,Set<String> flags,double aspect,double innerGrowth){}
     public static void main(String[] args)throws Exception {
         Options o=parse(args);
         String svg=render(o);
@@ -25,21 +25,21 @@ public final class ChestGeometryPreview {
     }
     private static Options parse(String[] args){
         Map<String,String> values=new HashMap<>();Set<String> flags=new HashSet<>();
-        Set<String> allowed=Set.of("output","size","threshold","inner-tilt","outer-tilt","overlap","inner-gap","outer-gap","width","height","depth","top");
+        Set<String> allowed=Set.of("output","size","threshold","inner-tilt","outer-tilt","overlap","inner-gap","outer-gap","width","height","depth","top","aspect","inner-growth");
         for(int i=0;i<args.length;i++){
             String key=args[i];if(!key.startsWith("--"))throw new IllegalArgumentException(key);
             key=key.substring(2);
-            if(Set.of("debug","pivot","seam","overlap-region","nodes","positive-z","wireframe").contains(key))flags.add(key);
+            if(Set.of("debug","pivot","seam","overlap-region","nodes","positive-z","wireframe","pixels").contains(key))flags.add(key);
             else if(allowed.contains(key)&&i+1<args.length)values.put(key,args[++i]);
             else throw new IllegalArgumentException("Unknown or missing option: "+key);
         }
         if(flags.contains("debug"))flags.addAll(Set.of("pivot","seam","overlap-region","nodes","wireframe"));
-        double[] sizes=Arrays.stream(values.getOrDefault("size","50,100,180,250,300").split(",")).mapToDouble(Double::parseDouble).toArray();
+        double[] sizes=Arrays.stream(values.getOrDefault("size",flags.contains("pixels")?"0,4,8,8.5,12":"50,100,180,250,300").split(",")).mapToDouble(Double::parseDouble).toArray();
         if(sizes.length==0||sizes.length>16)throw new IllegalArgumentException("Choose 1–16 sizes");
         return new Options(Path.of(values.getOrDefault("output","build/reports/chest-preview.svg")),sizes,
-            num(values,"threshold",100),num(values,"inner-tilt",57.5),num(values,"outer-tilt",20),num(values,"overlap",.25),
+            num(values,"threshold",flags.contains("pixels")?8:100),num(values,"inner-tilt",57.5),num(values,"outer-tilt",20),num(values,"overlap",.25),
             num(values,"inner-gap",.1),num(values,"outer-gap",.25),num(values,"width",.4),num(values,"height",.34),
-            num(values,"depth",.55),num(values,"top",.12),flags.contains("positive-z"),Set.copyOf(flags));
+            num(values,"depth",flags.contains("pixels")?.8:.55),num(values,"top",.12),flags.contains("positive-z"),Set.copyOf(flags),num(values,"aspect",1),num(values,"inner-growth",1));
     }
     private static double num(Map<String,String> m,String k,double d){return Double.parseDouble(m.getOrDefault(k,Double.toString(d)));}
     private static String f(double n){return String.format(Locale.ROOT,"%.3f",n);}
@@ -49,7 +49,7 @@ public final class ChestGeometryPreview {
         s.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width).append("\" height=\"").append(height).append("\" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\">");
         s.append("<rect width=\"100%\" height=\"100%\" fill=\"#101820\"/>");
         label(s,16,26,"Adaptive Chest / Java rest geometry",20,"#edf4fa");
-        label(s,16,47,"Torso 8 x 12 x 4 model px | Inner "+f(o.innerTilt())+" deg | Outer "+f(o.outerTilt())+" deg | threshold "+f(o.threshold())+"%",12,"#b7c9d7");
+        label(s,16,47,"Torso 8 x 12 x 4 model px | Inner "+f(o.innerTilt())+" deg | Outer "+f(o.outerTilt())+" deg | threshold "+f(o.threshold())+(o.flags().contains("pixels")?" px":"%"),12,"#b7c9d7");
         label(s,16,66,"Gray: torso   Blue: inner   Green: outer   Gold: seam / overlap   White: lattice samples",11,"#b7c9d7");
         double sign=o.positiveZ()?1:-1;
         View[] views={new View("FRONT",new Vec3(1,0,0),new Vec3(0,1,0),new Vec3(0,0,sign)),
@@ -58,15 +58,17 @@ public final class ChestGeometryPreview {
         Cube torso=new Cube("torso","body",new Vec3(-.25,0,-.125),new Vec3(.25,.75,.125));
         for(int row=0;row<o.sizes().length;row++){
             double size=o.sizes()[row];
-            var profile=new AdaptiveChestProfile(size,o.threshold(),o.innerTilt(),o.outerTilt(),o.overlap(),o.innerGap(),o.outerGap());
+            var profile=o.flags().contains("pixels")?AdaptiveChestProfile.pixels(size,o.threshold(),o.innerTilt(),o.outerTilt(),o.overlap(),o.innerGap(),o.outerGap(),o.aspect(),o.depth(),o.innerGrowth()):new AdaptiveChestProfile(size,o.threshold(),o.innerTilt(),o.outerTilt(),o.overlap(),o.innerGap(),o.outerGap());
             var result=AdaptiveChestGeometry.fit(torso,o.positiveZ(),o.width(),o.height(),o.depth(),o.top(),profile);
             List<Solid> solids=new ArrayList<>();solids.add(new Solid(torso,"#526675",false));
             for(var seg:result.segments())solids.add(new Solid(seg.cube(),seg.role()==Role.INNER?"#78cce8":"#57b77e",seg.role()==Role.INNER));
             double extent=0;
             for(Solid solid:solids)for(Vec3 p:solid.cube().corners())extent=Math.max(extent,Math.abs(p.y()-.375));
-            double scale=Math.min(184,75/Math.max(.375,extent));
+            double wide=0;
+            for(Solid solid:solids)for(Vec3 p:solid.cube().corners())wide=Math.max(wide,Math.max(Math.abs(p.x()),Math.abs(p.z())));
+            double scale=Math.min(Math.min(184,75/Math.max(.375,extent)),100/Math.max(.5,wide*1.4));
             int y=82+row*H;
-            label(s,16,y+13,f(size)+"%  /  "+result.segments().size()+" segments"+(result.extensionFallback()?"  /  FALLBACK":""),13,"#edf4fa");
+            label(s,16,y+13,f(size)+(o.flags().contains("pixels")?" px":"%")+"  /  "+result.segments().size()+" segments"+(result.extensionFallback()?"  /  FALLBACK":""),13,"#edf4fa");
             for(int col=0;col<views.length;col++)draw(s,16+col*W,y+22,views[col],scale,solids,result.segments(),o.flags(),o.positiveZ());
         }
         label(s,16,height-12,"Rest geometry only. Face depth sorting is approximate at intersections; no skin, clipping or physics.",11,"#a8bac9");

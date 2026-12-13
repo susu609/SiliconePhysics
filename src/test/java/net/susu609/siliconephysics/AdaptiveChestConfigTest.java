@@ -13,12 +13,13 @@ public final class AdaptiveChestConfigTest {
     public static void run(){
         var c=new SoftBodyConfig();
         check(c.on(Option.ADAPTIVE_CHEST),"fresh adaptive default");
-        check(c.adaptiveProfile().equals(AdaptiveChestProfile.DEFAULT),"profile defaults");
+        check(c.adaptiveProfile().equals(AdaptiveChestProfile.DEFAULT),"V2 compatibility defaults");
+        check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT),"V3 profile defaults");
         check(c.textureMode()==ChestUVMapper.Mode.ADAPTIVE,"UV default");
         var old=SoftBodyConfig.fromSavedValues(Map.of("width",30,"height",40,"gap",10));
         check(!old.on(Option.ADAPTIVE_CHEST)&&old.get(Option.WIDTH)==30&&old.get(Option.HEIGHT)==40&&old.get(Option.GAP)==10,"legacy migration");
         var previous=new SoftBodyConfig(c);
-        c.set(Option.CHEST_SIZE,300);c.set(Option.INNER_TILT,700);c.set(Option.OUTER_TILT,450);
+        c.set(Option.SIZE_PX,1200);c.set(Option.INNER_TILT,700);c.set(Option.OUTER_TILT,450);
         c.set(Option.TEXTURE_MODE,2);c.set(Option.OUTER_GAP,0);
         check(c.get(Option.INNER_GAP)==0,"coupled gaps");
         c.set(Option.INNER_GAP,50);check(c.get(Option.INNER_GAP)==0,"inner gap bound");
@@ -29,8 +30,11 @@ public final class AdaptiveChestConfigTest {
         check(preview.front().size()==5&&preview.side().size()==3,"XL projection");
         c.set(Option.FRONT,1);var mirrored=ChestGeometryPanel.create(c);
         check(mirrored.front().size()==5&&mirrored.side().size()==3,"positive front projection");
-        c.set(Option.CHEST_SIZE,0);check(ChestGeometryPanel.create(c).front().size()==1,"zero chest size");
-        c.reset(Tab.BODY);check(c.adaptiveProfile().equals(AdaptiveChestProfile.DEFAULT),"reset adaptive profile");
+        c.set(Option.SIZE_PX,0);check(ChestGeometryPanel.create(c).front().size()==1,"zero chest size");
+        c.reset(Tab.BODY);check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT),"reset adaptive profile");
+        var migrated=SoftBodyConfig.fromSavedValues(Map.of("adaptive_chest",1,"chest_size",100));
+        check(migrated.get(Option.SIZE_PX)==400,"V2 percentage migration");
+        check(c.visible(Option.SIZE_PX)&&!c.visible(Option.WIDTH),"adaptive UI options");
         c.set(Option.HIDE_ARMOR,0);c.set(Option.SKIN,0);check(c.sameTemplate(previous),"visibility changes do not rebuild");
     }
     private static void check(boolean c,String message){if(!c)throw new AssertionError(message);}

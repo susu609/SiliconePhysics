@@ -22,6 +22,7 @@ import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
+import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionState;
 import net.susu609.siliconephysics.softbody.simulation.RegionalForceDistributor;
@@ -49,7 +50,7 @@ public final class PlayerSoftBodyPreview {
     private record ChestNode(int id,boolean left,double response,double regionalGain){
         ChestNode(int id,boolean left,double response){this(id,left,response,1);}
     }
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
@@ -99,7 +100,7 @@ public final class PlayerSoftBodyPreview {
         List<ModelGeometry.Cube> solids=new ArrayList<>(base.geometry().cubes());
         var torso=solids.stream().filter(c->c.part().equals("body")).findFirst().orElse(null);
         List<BreastModelBox> chest=!adaptive&&config.on(Option.CHEST)&&torso!=null
-            &&(!config.on(Option.ADAPTIVE_CHEST)||config.get(Option.CHEST_SIZE)>0)
+            &&(!config.on(Option.ADAPTIVE_CHEST)||config.get(Option.SIZE_PX)>0)
             ?BreastModelBox.fit(torso,config.front(),config.profile()):List.of();
         Map<String,LatticeGenerator.Region> regions=new HashMap<>();
         for(var box:chest){
@@ -111,8 +112,8 @@ public final class PlayerSoftBodyPreview {
         if(adaptive&&torso!=null){
             var p=config.profile();
             adaptivePhysics=AdaptiveChestPhysics.prepare(base.geometry(),torso,config.on(Option.FRONT),
-                p.width(),p.height(),p.depth(),p.top(),config.adaptiveProfile(),
-                config.material(),config.chestMaterial(),config.settings(),config.get(Option.ATTACHMENT)*1e-9);
+                p.width(),p.height(),p.depth(),p.top(),config.pixelProfile(),
+                config.material(),config.heavyChestMaterial(),config.settings(),config.get(Option.ATTACHMENT)*1e-9);
             generated=new LatticeGenerator.Result(adaptivePhysics.template(),adaptivePhysics.grids());
             if(adaptivePhysics.fallback()!=AdaptiveChestPhysics.Fallback.NONE)
                 com.mojang.logging.LogUtils.getLogger().warn("Adaptive chest geometry fallback: {}",adaptivePhysics.fallback());
@@ -190,7 +191,7 @@ public final class PlayerSoftBodyPreview {
         }
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes));
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty());
     }
     private static void addFaces(SoftBodyConfig config,List<Surface> out,String part,ModelGeometry.Cube c,List<List<Corner>> faces,LatticeGenerator.Grid grid,double offset){
         addFaces(config,out,part,c,faces,grid,offset,false);
@@ -253,7 +254,8 @@ public final class PlayerSoftBodyPreview {
                 double master=config.get(Option.MOTION)/100.0;
                 Vec3 inertia=MOTION.inertia(player.tickCount,velocity,player.yBodyRot).mul(master);
                 Vec3 gait=MotionSampler.gait(player.walkAnimation.position(partialTick),
-                    player.walkAnimation.speed(partialTick),player.onGround()).mul(master*config.get(Option.WALK)/100.0);
+                    player.walkAnimation.speed(partialTick),player.onGround()).mul(master);
+                if(!prepared.heavyChest())gait=gait.mul(config.get(Option.WALK)/100.0);
                 Vec3 extra=inertia.mul(config.get(Option.CHEST_MOTION)/100.0-1).add(gait);
                 Vec3 chestAcceleration=MotionSampler.clamp(inertia.add(extra),60).sub(inertia);
                 Vec3 force=inertia.add(new Vec3(0,9.81*config.get(Option.GRAVITY)/100.0,0));
@@ -270,9 +272,14 @@ public final class PlayerSoftBodyPreview {
                 for(ChestNode node:prepared.chestNodes()){
                     Vec3 action=animation.forSide(node.left(),config.get(Option.ARM_TRANSFER)/100.0,
                         config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
-                        .mul(animationGain*node.response());
-                    action=MotionSampler.clamp(action,config.get(Option.ANIM_MAX));
-                    Vec3 regional=MotionSampler.clamp(inertia.add(chestAcceleration.mul(node.regionalGain())).add(action),100).sub(inertia);
+                        .mul(prepared.heavyChest()?master:animationGain*node.response());
+                    Vec3 regional;
+                    if(prepared.heavyChest())regional=HeavyChestMotion.regional(inertia,gait,action,node.response(),
+                        config.get(Option.WEIGHT_RESPONSE)/100.0,config.get(Option.BOUNCE_INTENSITY)/100.0);
+                    else{
+                        action=MotionSampler.clamp(action,config.get(Option.ANIM_MAX));
+                        regional=MotionSampler.clamp(inertia.add(chestAcceleration.mul(node.regionalGain())).add(action),100).sub(inertia);
+                    }
                     RegionalForceDistributor.add(prepared.template(),simulation.forces(),node.id(),regional);
                 }
                 long start=System.nanoTime();

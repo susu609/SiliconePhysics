@@ -22,16 +22,23 @@ public final class AdaptiveChestGeometry {
             ||width<=0||width>.5||height<=0||depth<=0||depth>1||top<0||top+height>1)
             throw new IllegalArgumentException("invalid torso or base proportions");
         if(p.size()==0)return new Result(List.of(),false);
+        // A sub-pixel dimension below the stable lattice threshold is intentionally flat.
+        if(p.pixelMode()&&p.size()<.25)return new Result(List.of(),false);
         Vec3 ts=torso.size();double scale=Math.sqrt(p.size()/100),mid=torso.point(.5,0,0).x();
         double og=Math.min(p.outerGap()/16,ts.x()*.25),ig=Math.min(p.innerGap()/16,og);
-        double ow=Math.min(width*ts.x()*scale,(ts.x()-og)/2),oh=height*ts.y()*scale,od=depth*ts.z()*scale;
+        // V3 size is the width of each Outer, not a percentage of the torso.
+        double ow=p.pixelMode()?p.size()/16:Math.min(width*ts.x()*scale,(ts.x()-og)/2);
+        double oh=p.pixelMode()?ow*p.aspect():height*ts.y()*scale;
+        double od=p.pixelMode()?ow*p.depthRatio()*Math.min(1,p.size()/4):depth*ts.z()*scale;
         double inset=Math.min(ts.z()*.06,od*.12),sign=positiveZ?1:-1;
         double plane=positiveZ?torso.max().z():torso.min().z();
         Vec3 base=new Vec3(mid,torso.min().y()+top*ts.y(),plane-sign*inset);
         double seed=Math.min(od*.10,ts.z()*.05);
-        double extension=Math.min(od*.75,Math.max(0,p.size()-p.threshold())/100*depth*ts.z());
+        double extension=p.pixelMode()?Math.min(od*.75,Math.max(0,p.size()-p.threshold())/16*p.innerGrowth())
+            :Math.min(od*.75,Math.max(0,p.size()-p.threshold())/100*depth*ts.z());
         double length=seed+extension;
         double iw=Math.min(ow*.85,Math.max(ow*.6,(og-ig)/2+ow*.2));
+        if(p.pixelMode())iw=Math.min(iw,(ts.x()-ig)/2);
         double ih=Math.min(oh*.55,length*.7);
         List<ChestSegment> result=new ArrayList<>(4);boolean fallback=extension>0&&!allowExtension;
         for(Side side:Side.values()){

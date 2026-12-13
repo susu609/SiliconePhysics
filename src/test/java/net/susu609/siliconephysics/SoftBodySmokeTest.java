@@ -36,6 +36,7 @@ public final class SoftBodySmokeTest {
         AdaptiveChestPhysicsTest.run();
         AdaptiveChestMeshTest.run();
         AdaptiveChestConfigTest.run();
+        PixelChestV3Test.run();
         SidePanelLayoutTest.run();
         adaptiveChest();
         configuration();

@@ -36,7 +36,7 @@ public final class SoftBodyConfigManager {
         if(!saved().sameTemplate(previous))templateRevision++;
     }
     private static void validate(SoftBodyConfig next){
-        next.profile();next.adaptiveProfile();next.textureMode();next.material();next.settings();
+        next.profile();next.adaptiveProfile();next.pixelProfile();next.textureMode();next.material();next.heavyChestMaterial();next.settings();
     }
     public static long templateRevision(){current();return templateRevision;}
     private static SoftBodyConfig load(){
