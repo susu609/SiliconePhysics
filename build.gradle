@@ -84,3 +84,10 @@ tasks.register('softBodySmokeTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.susu609.siliconephysics.SoftBodySmokeTest'
 }
+
+// The current smoke test is a standalone Java entry point, not a JUnit test.
+// Always run it as part of the standard test lifecycle.
+tasks.named('test', Test) {
+    dependsOn tasks.named('softBodySmokeTest')
+    failOnNoDiscoveredTests = false
+}
