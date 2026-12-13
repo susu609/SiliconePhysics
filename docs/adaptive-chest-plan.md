@@ -1,6 +1,6 @@
 # Adaptive Chest & Skin — Implementation Plan V2
 
-Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Phase 3 offline SVG preview implemented; visual approval and Forge integration remain pending.
+Status: Phases 1–2 geometry foundation implemented. Phase 2 pure Java geometry tests passed (5,940 parameter cases, javac --release 17); Phase 3 offline SVG preview and Phase 4 isolated physics preparation implemented; Phase 4 test execution, visual approval and Forge integration remain pending.
 Target: Minecraft Java 1.20.1, Forge 47.4.28, Java 17, official mappings.
 
 ## Design contract
@@ -97,18 +97,24 @@ Gradle/Forge build and runClient were not executed.
 
 ## Phase 4 — Overlap Physics
 
-- [ ] Adapt LatticeGenerator to rotated rest points and inverse-coordinate bindings.
-- [ ] Attach Outer directly to torso when Inner is absent; otherwise attach Inner to torso and bind Outer to Inner within their overlap.
-- [ ] Reuse SurfaceAttachmentConstraint and MeshBinding; preserve animated rest displacement and couple multiple points rather than a single pivot.
-- [ ] Define overlap-aware mass distribution, avoiding duplicate mass while keeping every simulated node's mass valid.
-- [ ] Use a stiffer supporting Inner region and softer Outer region with existing regional material/motion controls.
-- [ ] Update regional depth response and side classification for rotated geometry.
-- [ ] Respect node budgets: baseline six body cubes at 8 nodes each, two Outer regions at 27 each, two Inner regions at 8 each = 118 minimum nodes.
-- [ ] Handle tiny Inner segments without singular masses or zero-volume tetrahedra; use bounded fallback when resolution is insufficient.
-- [ ] Test rest stability, seam separation, strain, volume and motion under load.
+- [x] Reuse rotated LatticeGenerator rest points and inverse-coordinate bindings.
+- [x] Build Torso–Outer or Torso–Inner–Outer attachments from the actual overlap prism.
+- [x] Extend SurfaceAttachmentConstraint to couple two weighted lattice samples, preserving animated rest displacement.
+- [x] Allocate shared volume once, including triple overlap; scale existing tetrahedral node masses proportionally per segment.
+- [x] Use stiffer Inner material (one quarter chest stretch/pose compliance) and attenuated regional response; expose side/depth response metadata.
+- [x] Respect the existing node budget with Outer-only and base-only fallback; reject nonviable tiny segments.
+- [x] Add regression tests for rest, union mass, seams, motion and budget fallback.
+- [ ] Execute and validate Phase 4 regression tests, including extreme profiles and deformed seam behavior.
+- [ ] Connect the new prepared lattice to PlayerSoftBodyPreview only once Phase 5 mesh/UV is ready.
 
-Keep XPBDSolver, SimulationClock and the existing animation sampling architecture.
-Do not use a solver change to hide invalid rest geometry.
+AdaptiveChestPhysics is an isolated preparation API, not active in Minecraft.
+Shared volumes are exact for the current X-rotated torso/segments topology
+(at most three solids overlap); per-cube mass scaling is an approximation to
+local density distribution. It does not remove overlapping tetrahedral volume
+constraints or account for intersections with other vanilla limbs. Attachments
+sample the intersection centroid and interior points toward prism vertices,
+not just a line. XPBDSolver and SimulationClock remain unchanged. This is not
+collision or a welded mesh. Visual approval of Phase 3 still remains pending.
 
 ## Phase 5 — Surface Mesh & Adaptive UV Mapping
 

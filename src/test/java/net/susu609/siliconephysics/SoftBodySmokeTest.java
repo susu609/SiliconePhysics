@@ -33,6 +33,7 @@ public final class SoftBodySmokeTest {
         check(clock.advance(1.0,()->{})==8,"substep cap");
         RotatedCuboidTest.run();
         AdaptiveChestGeometryTest.run();
+        AdaptiveChestPhysicsTest.run();
         adaptiveChest();
         configuration();
         jointAndRegionalMotion();

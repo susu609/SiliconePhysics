@@ -14,6 +14,10 @@ public final class AdaptiveChestGeometry {
         public Result { segments=List.copyOf(segments); }
     }
     public static Result fit(Cube torso,boolean positiveZ,double width,double height,double depth,double top,AdaptiveChestProfile p){
+        return fit(torso,positiveZ,width,height,depth,top,p,true);
+    }
+    /** Disable extension for a bounded physics-budget fallback without changing Size. */
+    public static Result fit(Cube torso,boolean positiveZ,double width,double height,double depth,double top,AdaptiveChestProfile p,boolean allowExtension){
         if(torso.rotationXDegrees()!=0||torso.volume()<=1e-12||!Double.isFinite(width+height+depth+top)
             ||width<=0||width>.5||height<=0||depth<=0||depth>1||top<0||top+height>1)
             throw new IllegalArgumentException("invalid torso or base proportions");
@@ -29,13 +33,13 @@ public final class AdaptiveChestGeometry {
         double length=seed+extension;
         double iw=Math.min(ow*.85,Math.max(ow*.6,(og-ig)/2+ow*.2));
         double ih=Math.min(oh*.55,length*.7);
-        List<ChestSegment> result=new ArrayList<>(4);boolean fallback=false;
+        List<ChestSegment> result=new ArrayList<>(4);boolean fallback=extension>0&&!allowExtension;
         for(Side side:Side.values()){
             String id=torso.id()+":chest:"+side.name().toLowerCase(java.util.Locale.ROOT);
             double ox=center(mid,og,ow,side),ix=center(mid,ig,iw,side);
             Cube outer=box(torso,id+":outer",atX(base,ox),ow,oh,od,p.outerTilt(),positiveZ);
             Cube inner=null;
-            if(extension>0){
+            if(extension>0&&allowExtension){
                 Vec3 ui=ChestSeamResolver.direction(p.innerTilt(),positiveZ),uo=ChestSeamResolver.direction(p.outerTilt(),positiveZ);
                 // A small embedded seed makes the Outer origin continuous at the threshold.
                 Vec3 anchor=base.sub(ui.mul(seed)).add(uo.mul(ChestSeamResolver.penetration(seed,od,p.overlap())));
