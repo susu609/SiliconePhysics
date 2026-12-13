@@ -15,9 +15,13 @@ public final class AdaptiveChestConfigTest {
         check(c.on(Option.ADAPTIVE_CHEST),"fresh adaptive default");
         check(c.adaptiveProfile().equals(AdaptiveChestProfile.DEFAULT),"V2 compatibility defaults");
         check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT),"V3 profile defaults");
-        check(c.textureMode()==ChestUVMapper.Mode.ADAPTIVE,"UV default");
+        check(c.textureMode()==ChestUVMapper.Mode.SEGMENTED,"UV default");
         var old=SoftBodyConfig.fromSavedValues(Map.of("width",30,"height",40,"gap",10));
         check(!old.on(Option.ADAPTIVE_CHEST)&&old.get(Option.WIDTH)==30&&old.get(Option.HEIGHT)==40&&old.get(Option.GAP)==10,"legacy migration");
+        var migratedUV=SoftBodyConfig.fromSavedValues(Map.of("adaptive_chest",1,"texture_mode",1,"growth_curve",1));
+        check(migratedUV.textureMode()==ChestUVMapper.Mode.SEGMENTED,"old adaptive UV migration");
+        c.set(Option.UV_SOURCE_Y,8);check(c.get(Option.UV_SOURCE_HEIGHT)==1,"source height coupled");
+        c.set(Option.UV_SOURCE_Y,1);c.set(Option.UV_SOURCE_HEIGHT,5);
         var previous=new SoftBodyConfig(c);
         c.set(Option.SIZE_PX,1200);c.set(Option.INNER_TILT,700);c.set(Option.OUTER_TILT,450);
         c.set(Option.TEXTURE_MODE,2);c.set(Option.OUTER_GAP,0);

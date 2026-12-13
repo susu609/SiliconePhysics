@@ -16,7 +16,7 @@ import net.susu609.siliconephysics.softbody.client.render.uv.SkinUVLayout.Face;
 public final class AdaptiveChestMesh {
     private static final double EPS=1e-9,AREA_EPS=1e-12;
     private static final int MAX_QUADS=32768;
-    private record Solid(Cube cube,ChestSegment.Side side){}
+    private record Solid(Cube cube,ChestSegment.Side side,ChestSegment.Role role,String parentId){}
     public record Patch(String ownerId,Face face,Quad quad){}
     public record Result(List<Patch> base,List<Patch> jacket){
         public Result {base=List.copyOf(base);jacket=List.copyOf(jacket);}
@@ -30,12 +30,17 @@ public final class AdaptiveChestMesh {
     public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
                                SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
                                ChestUVMapper.Mode mode,double spacing,double top){
+        return build(torso,segments,grids,base,jacket,positiveZ,mode,spacing,top,SegmentedUV.DEFAULT_Y,SegmentedUV.DEFAULT_HEIGHT);
+    }
+    public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
+                               SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
+                               ChestUVMapper.Mode mode,double spacing,double top,int sourceY,int sourceHeight){
         if(!Double.isFinite(top)||top<0||top>1)throw new IllegalArgumentException("invalid UV anchor");
         if(!Double.isFinite(spacing)||spacing<=0||base.layer()!=SkinUVLayout.Layer.BASE
             ||(jacket!=null&&jacket.layer()!=SkinUVLayout.Layer.JACKET))
             throw new IllegalArgumentException("invalid mesh options");
-        List<Solid> solids=new ArrayList<>();solids.add(new Solid(torso,null));
-        for(var seg:segments)solids.add(new Solid(seg.cube(),seg.side()));
+        List<Solid> solids=new ArrayList<>();solids.add(new Solid(torso,null,null,null));
+        for(var seg:segments)solids.add(new Solid(seg.cube(),seg.side(),seg.role(),seg.parentId()));
         Set<String> ids=new HashSet<>();
         for(Solid s:solids)if(!ids.add(s.cube.id())||!grids.containsKey(s.cube.id()))
             throw new IllegalArgumentException("missing or duplicate lattice");
@@ -48,15 +53,19 @@ public final class AdaptiveChestMesh {
                 points.stream().mapToDouble(Vec3::x).min().orElseThrow(),points.stream().mapToDouble(Vec3::x).max().orElseThrow(),
                 points.stream().mapToDouble(y).min().orElseThrow(),points.stream().mapToDouble(y).max().orElseThrow(),top));
         }
+        Map<String,Cube> byId=new HashMap<>();
+        for(Solid s:solids)byId.put(s.cube.id(),s.cube);
         List<Patch> skin=new ArrayList<>(),wear=new ArrayList<>();
         for(int i=0;i<solids.size();i++){
             Solid s=solids.get(i);
+            ChestUVMapper.Segment segment=s.role==null?null:new ChestUVMapper.Segment(s.role,byId.getOrDefault(s.parentId,torso),sourceY,sourceHeight);
             for(Face face:Face.values()){
                 Vec3 a=facePoint(s.cube,face,0,0),b=facePoint(s.cube,face,1,0),d=facePoint(s.cube,face,0,1);
                 Vec3 normal=b.sub(a).cross(d.sub(a));
                 Vec3 outward=s.cube.point(.5,.5,.5).sub(a).mul(-1);
                 boolean flip=normal.dot(outward)<0;
-                int nu=count(b.sub(a).length(),spacing),nv=count(d.sub(a).length(),spacing);
+                double patchSpacing=mode==ChestUVMapper.Mode.SEGMENTED&&s.role!=null?Math.min(spacing,1.0/16):spacing;
+                int nu=count(b.sub(a).length(),patchSpacing),nv=count(d.sub(a).length(),patchSpacing);
                 // Subdivide at the owner's lattice planes too, so each patch samples local interpolation.
                 Grid g=grids.get(s.cube.id());
                 double[] us=cuts(nu,axisCount(g,face.uAxis)-1),vs=cuts(nv,axisCount(g,face.vAxis)-1);
@@ -72,8 +81,8 @@ public final class AdaptiveChestMesh {
                         visible=next;
                     }
                     for(var poly:visible){
-                        emit(skin,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,base,mode,s.side==null?null:domains.get(s.side)));
-                        if(jacket!=null)emit(wear,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,jacket,mode,s.side==null?null:domains.get(s.side)));
+                        emit(skin,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,base,mode,s.side==null?null:domains.get(s.side),segment));
+                        if(jacket!=null)emit(wear,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,jacket,mode,s.side==null?null:domains.get(s.side),segment));
                     }
                 }
             }
@@ -136,7 +145,7 @@ public final class AdaptiveChestMesh {
     private static void emit(List<Patch> out,List<Vec3> poly,Solid owner,Face face,List<Solid> solids,
                              Map<String,Grid> grids,ChestUVMapper.Mapping map){
         List<List<Vec3>> pieces=List.of(poly);
-        if(owner.side!=null){
+        if(owner.side!=null&&map.mode()!=ChestUVMapper.Mode.SEGMENTED){
             for(double bound:new double[]{map.uMin(),map.uMax()})pieces=split(pieces,p->map.raw(p).u()-bound);
             for(double bound:new double[]{map.vMin(),map.vMax()})pieces=split(pieces,p->map.raw(p).v()-bound);
         }

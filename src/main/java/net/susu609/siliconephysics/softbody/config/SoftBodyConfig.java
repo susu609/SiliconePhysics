@@ -31,7 +31,6 @@ public final class SoftBodyConfig {
         MESH(Tab.GEOMETRY,"Mesh spacing","px",1,4,1,2),
         ADAPTIVE_CHEST(Tab.BODY,"Adaptive chest",1),
         CHEST_SIZE(Tab.BODY,"V2 size","%",0,300,1,100),
-        GROWTH_CURVE(Tab.BODY,"V4 growth curve",0),
         SIZE_PX(Tab.BODY,"Size","px",0,1400,25,400),
         ASPECT_RATIO(Tab.BODY,"Height / width","%",50,150,5,100),
         DEPTH_RATIO(Tab.BODY,"Depth ratio","%",10,100,5,80),
@@ -43,7 +42,9 @@ public final class SoftBodyConfig {
         EDGE_OVERLAP(Tab.BODY,"Edge overlap","%",10,70,5,25),
         OUTER_GAP(Tab.BODY,"Outer gap","px",0,100,5,25),
         INNER_GAP(Tab.BODY,"Inner gap","px",0,50,5,10),
-        TEXTURE_MODE(Tab.BODY,"Texture mode","",0,3,1,1),
+        TEXTURE_MODE(Tab.BODY,"Texture mode","",0,4,1,4),
+        UV_SOURCE_Y(Tab.BODY,"UV source Y","px",0,8,1,1),
+        UV_SOURCE_HEIGHT(Tab.BODY,"UV source height","px",1,9,1,5),
         WIDTH(Tab.BODY,"Width","%",10,47,1,40),
         HEIGHT(Tab.BODY,"Height","%",10,88,1,34),
         DEPTH(Tab.BODY,"Depth","%",5,100,1,55),
@@ -90,7 +91,7 @@ public final class SoftBodyConfig {
         public String display(int n){
             if(this==FRONT)return n==1?"+Z":"-Z";
             if(toggle)return n==1?"ON":"OFF";
-            if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";case 3->"Anchored";default->throw new IllegalArgumentException("texture mode");};
+            if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";case 3->"Anchored";case 4->"Segmented";default->throw new IllegalArgumentException("texture mode");};
             if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             if(this==CONTACT_MARGIN||this==INNER_GAP||this==OUTER_GAP||this==SIZE_PX||this==THRESHOLD_PX)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
             if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
@@ -108,6 +109,7 @@ public final class SoftBodyConfig {
             case WIDTH -> Math.min(o.max,(100-get(Option.GAP))/2);
             case GAP -> Math.min(o.max,100-2*get(Option.WIDTH));
             case HEIGHT -> Math.min(o.max,100-get(Option.TOP));
+            case UV_SOURCE_HEIGHT -> Math.min(o.max,9-get(Option.UV_SOURCE_Y));
             case INNER_GAP -> Math.min(o.max,get(Option.OUTER_GAP));
             case TOP -> Math.min(o.max,100-get(Option.HEIGHT));
             default -> o.max;
@@ -117,6 +119,7 @@ public final class SoftBodyConfig {
         int bounded=Math.max(o.min,Math.min(o.max,n));
         int snapped=o.min+(int)Math.round((bounded-(double)o.min)/o.step)*o.step;
         values.put(o,Math.max(o.min,Math.min(upper(o),snapped)));
+        if(o==Option.UV_SOURCE_Y&&get(Option.UV_SOURCE_HEIGHT)>upper(Option.UV_SOURCE_HEIGHT))values.put(Option.UV_SOURCE_HEIGHT,upper(Option.UV_SOURCE_HEIGHT));
         if(o==Option.OUTER_GAP&&get(Option.INNER_GAP)>get(o))values.put(Option.INNER_GAP,get(o));
     }
     /** Load integer scalars from an existing file. Missing adaptive toggle means legacy geometry. */
@@ -127,6 +130,9 @@ public final class SoftBodyConfig {
             result.set(option,parsed.getOrDefault(option.key(),option==Option.ADAPTIVE_CHEST?0:option.initial));
         for(var option:List.of(Option.WIDTH,Option.HEIGHT))
             result.set(option,parsed.getOrDefault(option.key(),option.initial));
+        // Migrate pre-Segmented adaptive profiles once; subsequent explicit choices are retained.
+        if(result.on(Option.ADAPTIVE_CHEST)&&!parsed.containsKey(Option.UV_SOURCE_Y.key())&&!parsed.containsKey(Option.UV_SOURCE_HEIGHT.key()))
+            result.set(Option.TEXTURE_MODE,4);
         // Preserve existing explicit V3 values; approximate the old percentage only once.
         if(!parsed.containsKey(Option.SIZE_PX.key())&&parsed.containsKey(Option.CHEST_SIZE.key())){
             result.set(Option.SIZE_PX,(int)Math.round(400*Math.sqrt(result.get(Option.CHEST_SIZE)/100.0)));
@@ -137,7 +143,8 @@ public final class SoftBodyConfig {
         if(o==Option.CHEST_SIZE||o==Option.INNER_THRESHOLD)return false;
         boolean adaptive=on(Option.ADAPTIVE_CHEST);
         return switch(o){
-            case GROWTH_CURVE,SIZE_PX,ASPECT_RATIO,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
+            case UV_SOURCE_Y,UV_SOURCE_HEIGHT -> adaptive&&get(Option.TEXTURE_MODE)==4;
+            case SIZE_PX,ASPECT_RATIO,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
                 EDGE_OVERLAP,OUTER_GAP,INNER_GAP,TEXTURE_MODE,FIRMNESS,HEAVY_DAMPING,WEIGHT_RESPONSE,BOUNCE_INTENSITY -> adaptive;
             case WIDTH,HEIGHT,DEPTH,GAP,CHEST_STRETCH,CHEST_POSE,CHEST_DAMPING,CHEST_MOTION,WALK,ANIMATION,ANIM_MAX -> !adaptive;
             default -> true;
@@ -175,7 +182,7 @@ public final class SoftBodyConfig {
         return AdaptiveChestProfile.pixels(get(Option.SIZE_PX)/100.0,get(Option.THRESHOLD_PX)/100.0,
             get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
             get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0,get(Option.ASPECT_RATIO)/100.0,
-            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0).withGrowth(on(Option.GROWTH_CURVE));
+            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0);
     }
     public SoftBodyMaterial heavyChestMaterial(){
         return HeavyChestMotion.material(material(),get(Option.SIZE_PX)/100.0,
@@ -187,6 +194,7 @@ public final class SoftBodyConfig {
             case 1->ChestUVMapper.Mode.ADAPTIVE;
             case 2->ChestUVMapper.Mode.EXPANSION;
             case 3->ChestUVMapper.Mode.ANCHORED;
+            case 4->ChestUVMapper.Mode.SEGMENTED;
             default->throw new IllegalArgumentException("texture mode");
         };
     }

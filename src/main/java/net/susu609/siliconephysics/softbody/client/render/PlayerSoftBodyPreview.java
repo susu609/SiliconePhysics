@@ -192,7 +192,7 @@ public final class PlayerSoftBodyPreview {
             var garment=overlay.geometry().cubes().stream().filter(c->c.part().equals("jacket")).findFirst().orElse(null);
             var jacket=garment==null?null:SkinUVLayout.capture(SkinUVLayout.Layer.JACKET,overlay.faces().get(garment.id()));
             var mesh=AdaptiveChestMesh.build(torso,adaptivePhysics.segments(),generated.grids(),skin,jacket,
-                config.on(Option.FRONT),config.textureMode(),config.settings().meshSpacing(),config.profile().top());
+                config.on(Option.FRONT),config.textureMode(),config.settings().meshSpacing(),config.profile().top(),config.get(Option.UV_SOURCE_Y),config.get(Option.UV_SOURCE_HEIGHT));
             // Retain an uncut torso and jacket for armor hiding. Both paths share the same lattice.
             for(int i=0;i<surfaces.size();i++){
                 Surface s=surfaces.get(i);

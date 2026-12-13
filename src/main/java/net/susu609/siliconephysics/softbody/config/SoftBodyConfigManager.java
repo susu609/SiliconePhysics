@@ -122,7 +122,7 @@ public final class SoftBodyConfigManager {
         CharacterStore repo=requireStore();CharacterProfile before=effectiveProfile();
         if(character==null)throw new IOException("No character selected");
         CharacterProfile disk=repo.load(character.id());
-        Map<String,Integer> values=new HashMap<>(disk.physics());values.putAll(scalars(next));
+        Map<String,Integer> values=new HashMap<>(disk.physics());values.remove("growth_curve");values.putAll(scalars(next));
         CharacterProfile updated=character.withPhysics(values);
         repo.save(updated);
         if(!selectedProfile.id().equals(updated.id()))repo.select(updated.id());

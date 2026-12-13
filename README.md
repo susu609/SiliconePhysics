@@ -25,7 +25,7 @@ Revert/Close discard unsaved edits. Closing restores the original camera.
 
 Adaptive chest V3 uses model-pixel size per Outer, independent proportions,
 threshold-based Inner extension and heavy-body tuning. The legacy chest
-path remains available. Fixed, Adaptive, Expansion and Anchored UV use the
+path remains available. Fixed, Adaptive, Expansion, Anchored and Segmented UV (default) use the
 selected skin. Debug controls expose lattice, stretch edges, targets and
 solver metrics. Experimental arm/Outer self-collision is off by default.
 
@@ -43,5 +43,5 @@ Six new standalone Java suites passed against 29 hash-verified source files
 at code commit `6a33663`. See the [active roadmap](docs/character-customization-plan.md)
 for exact results and remaining work. A full Forge checkout failed because
 the execution environment could not resolve github.com; Gradle and RunClient
-were not executed. Character customization, V4 growth/Anchored UV and
+were not executed. Character customization, Segmented UV and
 self-collision integrations remain experimental pending a local Forge build.
