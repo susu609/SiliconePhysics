@@ -75,7 +75,7 @@ Morph currently requires the enabled local-player soft-body renderer.
 - [x] Support 64x64 PNG and validated legacy 64x32 conversion.
 - [x] Explicit classic/slim selection for local and default skins; choose model and skin consistently.
 - [x] Local file scanning and texture refresh API.
-- [ ] Thumbnails, name search, refresh/open-folder UI.
+- [x] Thumbnails, name search, refresh/open-folder UI.
 - [x] Client texture registration/cache, resource reload, cleanup and
   missing/corrupt image fallback; no texture creation per frame.
 - [x] Preserve transparent outer layers and asymmetric artwork; local
@@ -170,14 +170,32 @@ remain problematic.
 
 ## Phase 6 — Character UI
 
-- [ ] Character, Skin, Body and Chest tabs; reorganize existing controls
+- [x] Character, Skin, Body and Chest tabs; reorganize existing controls
   without losing General enable switches or geometry/performance settings.
-- [ ] Profile management and paginated skin gallery with search/refresh.
-- [ ] Keep existing in-world two-panel layout and orbit controls.
-- [ ] Reflow navigation for additional tabs at small GUI sizes.
-- [ ] Preview draft character/skin/morph safely, Apply persists, Revert
+- [x] Profile management and paginated skin gallery with search/refresh.
+- [x] Keep existing in-world two-panel layout and orbit controls.
+- [x] Reflow navigation for additional tabs at small GUI sizes.
+- [x] Preview draft character/skin/morph safely, Apply persists, Revert
   and Close restore saved values. Camera state remains independent.
 - [ ] Optional temporary HUD/chat hiding and exact restoration.
+
+Phase 6 implementation: F8 adds Character, Skin and Body morph tabs, and
+labels the existing chest tab Chest. It preserves the two side panels and
+orbit gestures. Navigation and skin/profile lists are paginated; profile
+CRUD is explicit and deletion requires confirmation. Preview stages profile
+selection, body and skin alongside physics; Apply saves the selected draft
+and updates the active pointer, while Revert/Close discard preview changes.
+Create/copy/rename/delete are explicit persistent operations, not draft edits.
+The skin list includes local/default PNG head thumbnails with actual overlay
+pixels, search, Refresh, Open Folder and arm-model cycling. Account has no
+CPU thumbnail. Body morph controls include preset cycling and bounded
+percentage sliders. Uniform mode hides ignored part-specific controls.
+CharacterUiTest passed 90 layout combinations plus immutable morph edit
+and thumbnail alpha checks. The Forge Screen/texture/manager integration
+and actual input lifecycle have not been compiled/run. HUD hiding is pending.
+Profile file save and active-pointer save are individually atomic, not a
+single cross-file transaction; a pointer failure can leave an edited
+non-active profile on disk.
 
 ## Phase 7 — Compatibility & validation
 

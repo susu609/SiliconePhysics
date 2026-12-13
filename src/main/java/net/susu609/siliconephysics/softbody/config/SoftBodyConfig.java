@@ -9,7 +9,7 @@ import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 
 /** A detached configuration snapshot. All UI values are integers in explicit display units. */
 public final class SoftBodyConfig {
-    public enum Tab { GENERAL, MATERIAL, GEOMETRY, BODY, MOTION, COLLISION, PERFORMANCE, DEBUG }
+    public enum Tab { CHARACTER, SKIN, MORPH, BODY, GENERAL, MATERIAL, GEOMETRY, MOTION, COLLISION, PERFORMANCE, DEBUG }
     public enum Option {
         ENABLED(Tab.GENERAL,"Enable physics",1), PLAYER(Tab.GENERAL,"Player soft-body",1),
         CHEST(Tab.GENERAL,"BreastModelBox",1), SKIN(Tab.GENERAL,"Skin overlay",1),

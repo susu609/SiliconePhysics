@@ -27,6 +27,14 @@ public final class CharacterSkinCache {
     public static LocalSkinLibrary library()throws IOException{
         return new LocalSkinLibrary(FMLPaths.CONFIGDIR.get().resolve("siliconephysics").resolve("skins"));
     }
+    public static boolean slim(SkinProfile profile){
+        return profile.arms()==SkinProfile.ArmModel.SLIM||
+            profile.arms()==SkinProfile.ArmModel.AUTO&&profile.source()==SkinProfile.Source.DEFAULT&&SLIM.contains(profile.key());
+    }
+    public static ResourceLocation defaultTexture(SkinProfile profile){
+        if(profile.source()!=SkinProfile.Source.DEFAULT)throw new IllegalArgumentException("default skin required");
+        return new ResourceLocation("minecraft","textures/entity/player/"+(slim(profile)?"slim":"wide")+"/"+profile.key()+".png");
+    }
     public static Resolved resolve(SkinProfile profile){
         Minecraft mc=Minecraft.getInstance();
         if(!mc.isSameThread())return null;
@@ -34,10 +42,9 @@ public final class CharacterSkinCache {
         refresh();cached=profile;
         try{
             if(profile.source()==SkinProfile.Source.ACCOUNT)return null;
-            boolean slim=profile.arms()==SkinProfile.ArmModel.SLIM||
-                profile.arms()==SkinProfile.ArmModel.AUTO&&profile.source()==SkinProfile.Source.DEFAULT&&SLIM.contains(profile.key());
+            boolean slim=slim(profile);
             if(profile.source()==SkinProfile.Source.DEFAULT){
-                var id=new ResourceLocation("minecraft","textures/entity/player/"+(slim?"slim":"wide")+"/"+profile.key()+".png");
+                var id=defaultTexture(profile);
                 if(mc.getResourceManager().getResource(id).isEmpty())throw new IOException("Missing vanilla skin "+id);
                 resolved=new Resolved(id,slim?"slim":"default");
             }else{

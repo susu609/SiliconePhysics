@@ -15,8 +15,9 @@ and server gameplay remain unchanged.
 
 ## Configuration
 
-F8 has General, Material, Geometry, Body, Motion, Collision, Performance
-and Debug tabs. Two side panels leave the world visible in the center.
+F8 has Character, Skin, Body, Chest, General, Material, Geometry, Motion,
+Collision, Performance and Debug tabs. Character profiles, height presets,
+body ratios and local/default skin selection are exposed in the staged UI. Two side panels leave the world visible in the center.
 Drag the center to orbit, scroll to zoom, double-click to reset.
 Scroll the right panel to browse settings. Draft edits preview after
 five idle client ticks; Apply saves to the selected profile under config/siliconephysics/characters/; the old TOML is retained as a migration backup.
@@ -41,4 +42,4 @@ metrics. Planned collision features are not active.
 Standalone Java geometry, physics, mesh, configuration and camera tests
 have been reported in their respective implementation documents. A full
 Forge build and RunClient for the current head are not verified.
-Character profile persistence, body morph rendering integration and a local/default skin resolver are implemented experimentally. V4 growth and anchored UV are opt-in; outward yaw and self-collision are pending. Profile/skin UI and full Forge/runtime validation remain in the active roadmap.
+Character profile persistence, body morph rendering integration and a local/default skin resolver are implemented experimentally. V4 growth and anchored UV are opt-in; outward yaw and self-collision are pending. Experimental self-collision is optional and off by default. Outward yaw, complete collision handling, HUD hiding and full Forge/runtime validation remain in the active roadmap.

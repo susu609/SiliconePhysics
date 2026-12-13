@@ -6,6 +6,11 @@ import net.minecraft.world.entity.Entity;
 import net.susu609.siliconephysics.softbody.client.camera.ConfigOrbitCamera;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.Util;
+import net.susu609.siliconephysics.character.*;
+import net.susu609.siliconephysics.softbody.client.skin.CharacterSkinCache;
+import javax.imageio.ImageIO;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.susu609.siliconephysics.softbody.config.SoftBodyConfig;
@@ -19,7 +24,13 @@ import java.util.*;
 public final class SoftBodyConfigScreen extends Screen {
     private final Screen parent;
     private SoftBodyConfig draft=SoftBodyConfigManager.saved();
-    private Tab tab=Tab.GENERAL;
+    private CharacterProfile draftProfile=SoftBodyConfigManager.selectedProfile();
+    private Tab tab=Tab.CHARACTER;
+    private int navPage;
+    private String profileTarget,profileName="",deleteConfirm,searchText="",skinFilter="";
+    private record Thumb(int x,int y,int[] pixels){}
+    private final List<Thumb> thumbnails=new ArrayList<>();
+    private final Map<SkinProfile,int[]> thumbnailCache=new HashMap<>();
     private int page;
     private int pageSize=1;
     private int rows;
@@ -71,8 +82,8 @@ public final class SoftBodyConfigScreen extends Screen {
         super.tick();
         if(cameraCaptured&&!orbitAvailable())releaseCamera();
         if(previewDelay>0&&--previewDelay==0)try{
-            SoftBodyConfigManager.preview(draft);
-            status=draft.equals(SoftBodyConfigManager.saved())?"Saved":"Live / unsaved";
+            SoftBodyConfigManager.preview(draftProfile,draft);
+            status=dirty()?"Live / unsaved":"Saved";
         }catch(RuntimeException ex){
             SoftBodyConfigManager.clearPreview();status="Invalid preview";
         }
@@ -130,19 +141,29 @@ public final class SoftBodyConfigScreen extends Screen {
         return super.mouseReleased(x,y,button);
     }
     private void rebuild(){
-        clearWidgets();sliders.clear();
+        clearWidgets();sliders.clear();thumbnails.clear();
         left=4;top=4;
-        SidePanelLayout layout=SidePanelLayout.of(width,height);
+        SidePanelLayout layout=SidePanelLayout.of(width,height,Tab.values().length);
         navWidth=layout.leftWidth();settingsWidth=layout.rightWidth()-8;
         settingsX=layout.rightX()+4;panelHeight=layout.panelHeight();
         int navRow=layout.navRow();navHeight=layout.navHeight();
+        Tab[] tabs=Tab.values();
+        int navPages=(tabs.length+layout.navVisible()-1)/layout.navVisible();
+        navPage=Math.min(navPage,navPages-1);
         int index=0;
-        for(Tab t:Tab.values()){
-            Button b=Button.builder(Component.literal(label(t)),btn->{tab=t;page=0;rebuild();})
+        for(int i=navPage*layout.navVisible();i<Math.min(tabs.length,(navPage+1)*layout.navVisible());i++){
+            Tab t=tabs[i];
+            Button b=Button.builder(Component.literal(label(t)),btn->{tab=t;page=0;deleteConfirm=null;rebuild();})
                 .bounds(left+4,top+20+index*navRow,navWidth-8,navRow-2).build();
             b.active=t!=tab;addRenderableWidget(b);index++;
         }
-        int controls=top+20+Tab.values().length*navRow;
+        int controls=top+20+layout.navVisible()*navRow;
+        if(layout.navPager()){
+            int halfNav=(navWidth-10)/2;
+            Button back=button("<",left+4,controls,halfNav,16,()->{navPage--;rebuild();});
+            Button more=button(">",left+6+halfNav,controls,navWidth-10-halfNav,16,()->{navPage++;rebuild();});
+            back.active=navPage>0;more.active=navPage+1<navPages;controls+=18;
+        }
         Button camera=Button.builder(Component.literal("Reset camera"),b->{if(orbitAvailable())orbit.reset();})
             .bounds(left+4,controls,navWidth-8,18).build();
         camera.active=cameraCaptured;addRenderableWidget(camera);
@@ -151,13 +172,20 @@ public final class SoftBodyConfigScreen extends Screen {
         addRenderableWidget(apply);
         revert=Button.builder(Component.literal("Revert"),b->{
             previewDelay=0;SoftBodyConfigManager.clearPreview();
-            draft=SoftBodyConfigManager.saved();status="Reverted";rebuild();
+            draft=SoftBodyConfigManager.saved();draftProfile=SoftBodyConfigManager.selectedProfile();profileTarget=null;deleteConfirm=null;status="Reverted";rebuild();
         }).bounds(left+6+half,controls+21,navWidth-10-half,18).build();
         addRenderableWidget(revert);
-        addRenderableWidget(Button.builder(Component.literal("Defaults"),b->{draft=new SoftBodyConfig();changed();rebuild();})
+        addRenderableWidget(Button.builder(Component.literal("Defaults"),b->{draft=new SoftBodyConfig();if(draftProfile!=null)draftProfile=draftProfile.withBody(BodyMorph.DEFAULT).withSkin(SkinProfile.ACCOUNT);changed();rebuild();})
             .bounds(left+4,controls+42,navWidth-8,18).build());
         addRenderableWidget(Button.builder(Component.literal("Close"),b->onClose())
             .bounds(left+4,controls+63,navWidth-8,18).build());
+        if(tab==Tab.CHARACTER||tab==Tab.SKIN||tab==Tab.MORPH){
+            if(draftProfile==null){rows=0;pageSize=1;page=0;status="Profile store unavailable";}
+            else if(tab==Tab.CHARACTER)buildProfiles();
+            else if(tab==Tab.SKIN)buildSkins();
+            else buildMorph();
+            updateButtons();return;
+        }
         var options=Arrays.stream(Option.values()).filter(o->o.tab==tab&&draft.visible(o)).toList();
         var planned=PLANNED.stream().filter(p->p.tab()==tab).toList();
         rows=options.size()+planned.size();
@@ -201,18 +229,172 @@ public final class SoftBodyConfigScreen extends Screen {
             .bounds(settingsX+(settingsWidth-resetW)/2,pageY,resetW,18).build());
         updateButtons();
     }
+    private Button button(String text,int x,int y,int w,int h,Runnable action){
+        return addRenderableWidget(Button.builder(Component.literal(text),b->action.run()).bounds(x,y,Math.max(1,w),h).build());
+    }
+    private EditBox textBox(String value,int x,int y,int w,int max,java.util.function.Consumer<String> changed){
+        EditBox box=new EditBox(font,x,y,Math.max(1,w),18,Component.literal("Text"));
+        box.setMaxLength(max);box.setValue(value);box.setResponder(changed);return addRenderableWidget(box);
+    }
+    private void error(Exception ex){
+        status="Operation failed; see log";
+        com.mojang.logging.LogUtils.getLogger().warn("Character configuration operation failed",ex);
+    }
+    private void customPages(int count,int firstY){
+        rows=count;pageSize=Math.max(1,(top+panelHeight-42-firstY)/ROW);
+        page=Math.min(page,Math.max(0,(rows-1)/pageSize));
+        int y=top+panelHeight-42;
+        Button prev=button("<",settingsX,y,24,18,()->{page--;rebuild();});
+        Button next=button(">",settingsX+settingsWidth-24,y,24,18,()->{page++;rebuild();});
+        prev.active=page>0;next.active=page<Math.max(0,(rows-1)/pageSize);
+    }
+    private void buildProfiles(){
+        try{
+            var catalog=SoftBodyConfigManager.profiles();
+            var profiles=catalog.profiles();
+            if(profileTarget==null||profiles.stream().noneMatch(p->p.id().equals(profileTarget))){
+                profileTarget=draftProfile.id();profileName=draftProfile.name();
+            }
+            CharacterProfile target=profiles.stream().filter(p->p.id().equals(profileTarget)).findFirst().orElse(draftProfile);
+            int y=top+28;
+            textBox(profileName,settingsX,y,settingsWidth,80,s->profileName=s);y+=22;
+            int third=(settingsWidth-4)/3;
+            Button create=button("New",settingsX,y,third,18,()->{
+                try{var p=SoftBodyConfigManager.createProfile(profileName.isBlank()?"Character":profileName.strip());
+                    profileTarget=p.id();profileName=p.name();status="Created";rebuild();}catch(IOException|RuntimeException ex){error(ex);}
+            });
+            Button copy=button("Copy",settingsX+third+2,y,third,18,()->{
+                try{var p=SoftBodyConfigManager.duplicateProfile(target.id(),profileName.isBlank()?target.name()+" copy":profileName.strip());
+                    profileTarget=p.id();profileName=p.name();status="Copied";rebuild();}catch(IOException|RuntimeException ex){error(ex);}
+            });
+            Button rename=button("Rename",settingsX+2*third+4,y,settingsWidth-2*third-4,18,()->{
+                try{var p=SoftBodyConfigManager.renameProfile(target.id(),profileName.strip());
+                    if(draftProfile.id().equals(p.id()))draftProfile=p;
+                    deleteConfirm=null;status="Renamed";rebuild();}catch(IOException|RuntimeException ex){error(ex);}
+            });
+            create.active=copy.active=rename.active=!dirty();y+=22;
+            int half=(settingsWidth-2)/2;
+            Button select=button("Preview",settingsX,y,half,18,()->{
+                try{
+                    draftProfile=target;draft=SoftBodyConfig.fromSavedValues(target.physics());
+                    changed();rebuild();
+                }catch(RuntimeException ex){error(ex);}
+            });
+            select.active=!dirty()&&!target.id().equals(draftProfile.id());
+            Button delete=button(target.id().equals(deleteConfirm)?"Confirm?":"Delete",settingsX+half+2,y,settingsWidth-half-2,18,()->{
+                if(!target.id().equals(deleteConfirm)){deleteConfirm=target.id();rebuild();return;}
+                try{SoftBodyConfigManager.deleteProfile(target.id());profileTarget=null;deleteConfirm=null;status="Deleted";rebuild();}
+                catch(IOException|RuntimeException ex){error(ex);}
+            });
+            delete.active=!dirty()&&!target.id().equals("default")&&!target.id().equals(SoftBodyConfigManager.selectedProfile().id());
+            y+=24;customPages(profiles.size(),y);
+            for(int i=page*pageSize;i<Math.min(rows,(page+1)*pageSize);i++){
+                var p=profiles.get(i);
+                String name=(p.id().equals(profileTarget)?"> ":"")+(p.id().equals(draftProfile.id())?"* ":"")+p.name();
+                button(name,settingsX,y,settingsWidth,20,()->{profileTarget=p.id();profileName=p.name();deleteConfirm=null;rebuild();});y+=ROW;
+            }
+            if(!catalog.rejected().isEmpty()&&status.isEmpty())status="Skipped "+catalog.rejected().size()+" invalid profiles";
+        }catch(IOException|RuntimeException ex){rows=0;pageSize=1;page=0;error(ex);}
+    }
+    private static String skinName(SkinProfile skin){
+        return switch(skin.source()){
+            case ACCOUNT -> "Account";
+            case DEFAULT -> skin.key().substring(0,1).toUpperCase(Locale.ROOT)+skin.key().substring(1);
+            case LOCAL -> skin.key();
+        };
+    }
+    private void buildSkins(){
+        int y=top+28,searchW=Math.max(30,settingsWidth-54);
+        textBox(searchText,settingsX,y,searchW,128,s->searchText=s);
+        button("Find",settingsX+searchW+2,y,settingsWidth-searchW-2,18,()->{skinFilter=searchText;page=0;rebuild();});y+=22;
+        int half=(settingsWidth-2)/2;
+        button("Refresh",settingsX,y,half,18,()->{thumbnailCache.clear();CharacterSkinCache.refresh();page=0;rebuild();});
+        button("Folder",settingsX+half+2,y,settingsWidth-half-2,18,()->{
+            try{Util.getPlatform().openFile(CharacterSkinCache.library().directory().toFile());}catch(IOException|RuntimeException ex){error(ex);}
+        });y+=22;
+        var current=draftProfile.skin();
+        Button arm=button("Arms: "+current.arms().name(),settingsX,y,settingsWidth,18,()->{
+            var modes=SkinProfile.ArmModel.values();
+            draftProfile=draftProfile.withSkin(new SkinProfile(current.source(),current.key(),modes[(current.arms().ordinal()+1)%modes.length]));changed();rebuild();
+        });
+        arm.active=current.source()!=SkinProfile.Source.ACCOUNT;
+        y+=24;
+        List<SkinProfile> skins=new ArrayList<>();skins.add(SkinProfile.ACCOUNT);
+        SkinProfile.DEFAULTS.stream().sorted().forEach(s->skins.add(new SkinProfile(SkinProfile.Source.DEFAULT,s,SkinProfile.ArmModel.AUTO)));
+        try{for(String s:CharacterSkinCache.library().names())skins.add(new SkinProfile(SkinProfile.Source.LOCAL,s,SkinProfile.ArmModel.AUTO));}
+        catch(IOException|RuntimeException ex){error(ex);}
+        String filter=skinFilter.toLowerCase(Locale.ROOT);
+        var visible=skins.stream().filter(s->skinName(s).toLowerCase(Locale.ROOT).contains(filter)).toList();
+        customPages(visible.size(),y);
+        for(int i=page*pageSize;i<Math.min(rows,(page+1)*pageSize);i++){
+            SkinProfile s=visible.get(i);boolean selected=s.source()==current.source()&&s.key().equals(current.key());
+            SkinProfile actual=selected?current:s;
+            int[] thumb=thumbnail(actual);
+            if(thumb!=null)thumbnails.add(new Thumb(settingsX+1,y+2,thumb));
+            String name=(selected?"* ":"")+skinName(s);
+            button(name,settingsX+20,y,settingsWidth-20,20,()->{draftProfile=draftProfile.withSkin(s);changed();rebuild();});y+=ROW;
+        }
+    }
+    private int[] thumbnail(SkinProfile skin){
+        if(skin.source()==SkinProfile.Source.ACCOUNT)return null;
+        if(thumbnailCache.containsKey(skin))return thumbnailCache.get(skin);
+        int[] pixels=null;
+        try{
+            if(skin.source()==SkinProfile.Source.LOCAL)pixels=SkinThumbnail.head(CharacterSkinCache.library().read(skin.key()).image());
+            else {
+                var resource=minecraft.getResourceManager().getResource(CharacterSkinCache.defaultTexture(skin));
+                if(resource.isPresent())try(var in=resource.get().open()){pixels=SkinThumbnail.head(ImageIO.read(in));}
+            }
+        }catch(IOException|RuntimeException ignored){}
+        if(thumbnailCache.size()>=128)thumbnailCache.clear();
+        thumbnailCache.put(skin,pixels);return pixels;
+    }
+    private void buildMorph(){
+        int y=top+28;BodyMorph body=draftProfile.body();
+        String preset="Custom";
+        int presetIndex=-1;var presets=BodyMorph.Preset.values();
+        for(int i=0;i<presets.length;i++)if(presets[i].morph().equals(body)){preset=presets[i].name();presetIndex=i;break;}
+        int next=(presetIndex+1)%presets.length;
+        button("Preset: "+preset,settingsX,y,settingsWidth,18,()->{draftProfile=draftProfile.withBody(presets[next].morph());changed();rebuild();});y+=22;
+        button("Mode: "+body.mode().name(),settingsX,y,settingsWidth,18,()->{
+            var b=draftProfile.body();var mode=b.mode()==BodyMorph.Mode.UNIFORM?BodyMorph.Mode.PROPORTIONAL:BodyMorph.Mode.UNIFORM;
+            draftProfile=draftProfile.withBody(new BodyMorph(mode,b.height(),b.head(),b.torso(),b.arms(),b.legs(),b.width()));changed();rebuild();
+        });y+=24;
+        var fields=Arrays.stream(BodyMorphField.values()).filter(f->body.mode()!=BodyMorph.Mode.UNIFORM||f==BodyMorphField.HEIGHT||f==BodyMorphField.WIDTH).toList();
+        customPages(fields.size(),y);
+        for(int i=page*pageSize;i<Math.min(rows,(page+1)*pageSize);i++){
+            addRenderableWidget(new MorphSlider(settingsX,y,settingsWidth,fields.get(i)));y+=ROW;
+        }
+    }
+    private final class MorphSlider extends AbstractSliderButton{
+        private final BodyMorphField field;
+        MorphSlider(int x,int y,int w,BodyMorphField f){
+            super(x,y,w,20,Component.empty(),(f.get(draftProfile.body())-f.min)/(double)(f.max-f.min));field=f;updateMessage();
+        }
+        @Override protected void updateMessage(){if(field!=null)setMessage(Component.literal(field.label+": "+field.get(draftProfile.body())+"%"));}
+        @Override protected void applyValue(){
+            if(field==null)return;
+            draftProfile=draftProfile.withBody(field.set(draftProfile.body(),(int)Math.round(field.min+value*(field.max-field.min))));
+            value=(field.get(draftProfile.body())-field.min)/(double)(field.max-field.min);changed();
+        }
+    }
     private static String label(Tab t){
+        if(t==Tab.BODY)return "Chest";
+        if(t==Tab.MORPH)return "Body";
         String s=t.name().toLowerCase(Locale.ROOT);return Character.toUpperCase(s.charAt(0))+s.substring(1);
     }
     private Component message(Option o){return Component.literal(o.label+": "+o.display(draft.get(o)));}
     private void changed(){status="Preview pending";previewDelay=5;updateButtons();}
+    private boolean dirty(){
+        return !draft.equals(SoftBodyConfigManager.saved())||!Objects.equals(draftProfile,SoftBodyConfigManager.selectedProfile());
+    }
     private void updateButtons(){
-        boolean dirty=!draft.equals(SoftBodyConfigManager.saved());
+        boolean dirty=dirty();
         if(apply!=null)apply.active=dirty;
         if(revert!=null)revert.active=dirty;
     }
     private void save(){
-        try{SoftBodyConfigManager.apply(draft);previewDelay=0;status="Saved";}
+        try{SoftBodyConfigManager.apply(draftProfile,draft);draftProfile=SoftBodyConfigManager.selectedProfile();previewDelay=0;status="Saved";rebuild();}
         catch(IOException|RuntimeException ex){
             status="Save failed; see log";
             com.mojang.logging.LogUtils.getLogger().error("SiliconePhysics config save failed",ex);
@@ -240,11 +422,13 @@ public final class SoftBodyConfigScreen extends Screen {
         g.fill(right,top,right+settingsWidth+8,top+panelHeight,0xD916191D);
         g.drawCenteredString(font,"Silicone",left+navWidth/2,top+6,0xFFFFFF);
         g.drawCenteredString(font,label(tab)+" Settings",right+(settingsWidth+8)/2,top+6,0xD9E7F2);
-        String state=status.isEmpty()?(draft.equals(SoftBodyConfigManager.saved())?"Saved":"Live / unsaved"):status;
+        String state=status.isEmpty()?(dirty()?"Live / unsaved":"Saved"):status;
         g.drawCenteredString(font,state,right+(settingsWidth+8)/2,top+17,0xBFC7CD);
         g.drawCenteredString(font,(page+1)+"/"+Math.max(1,(rows+pageSize-1)/pageSize),
             right+(settingsWidth+8)/2,top+panelHeight-16,0xBFC7CD);
         super.render(g,mx,my,partial);
+        for(Thumb thumb:thumbnails)for(int y=0;y<8;y++)for(int x=0;x<8;x++)
+            g.fill(thumb.x()+x*2,thumb.y()+y*2,thumb.x()+x*2+2,thumb.y()+y*2+2,thumb.pixels()[y*8+x]);
     }
     private final class Slider extends AbstractSliderButton{
         private final Option option;

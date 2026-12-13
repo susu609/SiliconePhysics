@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class AbstractClientPlayerMixin {
     private CharacterSkinCache.Resolved siliconephysics$skin(){
         if((Object)this!=Minecraft.getInstance().player)return null;
-        var profile=SoftBodyConfigManager.selectedProfile();
+        var profile=SoftBodyConfigManager.effectiveProfile();
         return profile==null?null:CharacterSkinCache.resolve(profile.skin());
     }
     @Inject(method="getSkinTextureLocation",at=@At("HEAD"),cancellable=true)

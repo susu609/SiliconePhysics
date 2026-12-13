@@ -12,7 +12,7 @@ import net.susu609.siliconephysics.softbody.config.SoftBodyConfig.Option;
 public final class SoftBodyConfigManager {
     private static SoftBodyConfig active,preview;
     private static CharacterStore store;
-    private static CharacterProfile selectedProfile;
+    private static CharacterProfile selectedProfile,previewProfile;
     private static long templateRevision;
     private SoftBodyConfigManager(){}
     private static Path path(){return FMLPaths.CONFIGDIR.get().resolve("siliconephysics-client.toml");}
@@ -25,18 +25,22 @@ public final class SoftBodyConfigManager {
         if(active==null)active=load();
         return new SoftBodyConfig(active);
     }
-    public static void preview(SoftBodyConfig draft){
-        SoftBodyConfig next=new SoftBodyConfig(draft);
-        validate(next);
-        SoftBodyConfig previous=current();
-        preview=next;
-        if(!next.sameTemplate(previous))templateRevision++;
+    public static CharacterProfile effectiveProfile(){current();return previewProfile==null?selectedProfile:previewProfile;}
+    private static boolean sameVisual(CharacterProfile a,CharacterProfile b){
+        return a==b||a!=null&&b!=null&&a.id().equals(b.id())&&a.body().equals(b.body())&&a.skin().equals(b.skin());
+    }
+    public static void preview(SoftBodyConfig draft){preview(selectedProfile(),draft);}
+    public static void preview(CharacterProfile character,SoftBodyConfig draft){
+        SoftBodyConfig next=new SoftBodyConfig(draft);validate(next);
+        SoftBodyConfig previous=current();CharacterProfile before=effectiveProfile();
+        preview=next;previewProfile=character;
+        if(!next.sameTemplate(previous)||!sameVisual(before,effectiveProfile()))templateRevision++;
     }
     public static void clearPreview(){
-        if(preview==null)return;
-        SoftBodyConfig previous=current();
-        preview=null;
-        if(!saved().sameTemplate(previous))templateRevision++;
+        if(preview==null&&previewProfile==null)return;
+        SoftBodyConfig previous=current();CharacterProfile before=effectiveProfile();
+        preview=null;previewProfile=null;
+        if(!saved().sameTemplate(previous)||!sameVisual(before,selectedProfile))templateRevision++;
     }
     private static void validate(SoftBodyConfig next){
         next.profile();next.adaptiveProfile();next.pixelProfile();next.textureMode();next.material();next.heavyChestMaterial();next.settings();
@@ -66,7 +70,7 @@ public final class SoftBodyConfigManager {
         if(!next.skin().equals(selectedProfile.skin()))templateRevision++;
         selectedProfile=next;
     }
-    public static BodyMorph bodyMorph(){var p=selectedProfile();return p==null?BodyMorph.DEFAULT:p.body();}
+    public static BodyMorph bodyMorph(){var p=effectiveProfile();return p==null?BodyMorph.DEFAULT:p.body();}
     public static void setBodyMorph(BodyMorph body)throws IOException{
         CharacterStore repo=requireStore();
         CharacterProfile next=selectedProfile.withBody(body);repo.save(next);
@@ -89,7 +93,7 @@ public final class SoftBodyConfigManager {
         CharacterStore repo=requireStore();
         CharacterProfile candidate=repo.load(id);
         SoftBodyConfig next=SoftBodyConfig.fromSavedValues(candidate.physics());validate(next);
-        selectedProfile=repo.select(id);active=next;preview=null;
+        selectedProfile=repo.select(id);active=next;preview=null;previewProfile=null;
         // Also invalidate on character identity changes, even if scalar values match.
         templateRevision++;
     }
@@ -112,14 +116,17 @@ public final class SoftBodyConfigManager {
         }catch(IOException e){com.mojang.logging.LogUtils.getLogger().warn("Could not read SiliconePhysics config",e);}
         return result;
     }
-    public static void apply(SoftBodyConfig draft)throws IOException{
-        SoftBodyConfig next=new SoftBodyConfig(draft),previous=current();
-        validate(next);
-        CharacterStore repo=requireStore();
-        Map<String,Integer> values=new HashMap<>(selectedProfile.physics());values.putAll(scalars(next));
-        CharacterProfile updated=selectedProfile.withPhysics(values);
+    public static void apply(SoftBodyConfig draft)throws IOException{apply(selectedProfile(),draft);}
+    public static void apply(CharacterProfile character,SoftBodyConfig draft)throws IOException{
+        SoftBodyConfig next=new SoftBodyConfig(draft),previous=current();validate(next);
+        CharacterStore repo=requireStore();CharacterProfile before=effectiveProfile();
+        if(character==null)throw new IOException("No character selected");
+        CharacterProfile disk=repo.load(character.id());
+        Map<String,Integer> values=new HashMap<>(disk.physics());values.putAll(scalars(next));
+        CharacterProfile updated=character.withPhysics(values);
         repo.save(updated);
-        selectedProfile=updated;active=next;preview=null;
-        if(!next.sameTemplate(previous))templateRevision++;
+        if(!selectedProfile.id().equals(updated.id()))repo.select(updated.id());
+        selectedProfile=updated;active=next;preview=null;previewProfile=null;
+        if(!next.sameTemplate(previous)||!sameVisual(before,updated))templateRevision++;
     }
 }
