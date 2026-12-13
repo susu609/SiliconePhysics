@@ -170,7 +170,7 @@ public final class SoftBodyConfigScreen extends Screen {
             if(i<options.size()){
                 Option o=options.get(i);
                 if(o==Option.TEXTURE_MODE){
-                    Button b=Button.builder(message(o),btn->{draft.set(o,(draft.get(o)+1)%3);btn.setMessage(message(o));changed();})
+                    Button b=Button.builder(message(o),btn->{draft.set(o,(draft.get(o)+1)%(o.max+1));btn.setMessage(message(o));changed();})
                         .bounds(settingsX,y,settingsWidth,20).build();
                     addRenderableWidget(b);
                 }else if(o.toggle){

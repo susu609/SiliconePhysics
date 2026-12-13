@@ -96,27 +96,42 @@ through the manager API or saved file.
 
 ## Phase 4 — Chest V4
 
-- [ ] Size becomes a growth parameter, not an absolute width at all sizes.
+- [x] Size becomes a growth parameter, not an absolute width at all sizes.
   Preserve V3/Legacy compatibility and define migration explicitly.
-- [ ] Small-size growth: broad, shallow patch emerging from torso rather
+- [x] Small-size growth: broad, shallow patch emerging from torso rather
   than tiny protruding cubes. Zero remains flat. Proposed 4 px baseline.
-- [ ] Reduce width growth above 4 px (initial candidate 40%); independent
+- [x] Reduce width growth above 4 px (initial candidate 40%); independent
   height/depth curves, with softer depth growth above 8 px.
-- [ ] Small-size pitch starts near zero and grows smoothly.
+- [x] Small-size pitch starts near zero and grows smoothly.
 - [ ] Outward Y yaw mirrored by side, mild and size-dependent; prototype
   angles and projected width before selecting defaults.
 - [ ] Add general rotated cuboid transforms and replace X-only intersection
   assumptions in seam placement and shared-volume accounting before yaw.
-- [ ] Grow a short, thicker Inner only beyond the configurable threshold
+- [x] Grow a short, thicker Inner only beyond the configurable threshold
   (initial candidate 8); maintain a near-center attachment and continuous
   Outer placement. Keep cuboid style and test positive overlap.
-- [ ] Anchor-based UV: upper torso source region, side-specific and
+- [x] Anchor-based UV: upper torso source region, side-specific and
   base/jacket-aware. Preserve artwork in large shapes; no leakage into
   unrelated lower torso texels; avoid repeated edge-color dominance.
 - [ ] Java-derived preview for flat, small, 4, 6, 8, threshold+step and XL;
   inspect front/side/top, both sides and actual skins.
 - [ ] Rebalance material/force after final geometry; retain V3 heavy
   response as baseline, measure strain, sag, recovery and seam error.
+
+Phase 4 partial implementation: opt-in V4 growth curve and fourth UV mode,
+Anchored. V3 remains the default; no automatic migration of the existing
+appearance. V4 dimensions scale with captured torso proportions; for the
+reference torso the Outer width is capped at 6 px per side, height follows
+Size and aspect, and depth grows more slowly above 8. Inner uses a shorter
+extension and thicker cross section. Anchored UV maps the side's shared
+rest-space domain into four source texel rows around the attachment top.
+This avoids sampling distant lower torso rows but does not reconstruct
+missing artwork. Both new controls are independently selectable in F8.
+ChestGrowthCurveTest passed 13,851 growth cases and anchored projection
+arithmetic with javac --release 17. Integrated geometry/seam, mesh/UV and
+Forge tests have not run. Outward yaw and multi-axis intersection remain
+unimplemented; no yaw is applied. Further force tuning and visual approval
+remain pending.
 
 ## Phase 5 — Self-Collision
 

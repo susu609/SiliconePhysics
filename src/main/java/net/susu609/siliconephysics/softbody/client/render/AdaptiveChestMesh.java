@@ -25,6 +25,12 @@ public final class AdaptiveChestMesh {
     public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
                                SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
                                ChestUVMapper.Mode mode,double spacing){
+        return build(torso,segments,grids,base,jacket,positiveZ,mode,spacing,.12);
+    }
+    public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
+                               SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
+                               ChestUVMapper.Mode mode,double spacing,double top){
+        if(!Double.isFinite(top)||top<0||top>1)throw new IllegalArgumentException("invalid UV anchor");
         if(!Double.isFinite(spacing)||spacing<=0||base.layer()!=SkinUVLayout.Layer.BASE
             ||(jacket!=null&&jacket.layer()!=SkinUVLayout.Layer.JACKET))
             throw new IllegalArgumentException("invalid mesh options");
@@ -33,6 +39,15 @@ public final class AdaptiveChestMesh {
         Set<String> ids=new HashSet<>();
         for(Solid s:solids)if(!ids.add(s.cube.id())||!grids.containsKey(s.cube.id()))
             throw new IllegalArgumentException("missing or duplicate lattice");
+        Map<ChestSegment.Side,AnchoredSkinProjection.Domain> domains=new EnumMap<>(ChestSegment.Side.class);
+        if(mode==ChestUVMapper.Mode.ANCHORED)for(var side:ChestSegment.Side.values()){
+            var points=segments.stream().filter(s->s.side()==side).flatMap(s->s.cube().corners().stream()).toList();
+            if(points.isEmpty())continue;
+            ToDoubleFunction<Vec3> y=p->p.y()+(positiveZ?p.z()-torso.max().z():torso.min().z()-p.z())*.35;
+            domains.put(side,new AnchoredSkinProjection.Domain(
+                points.stream().mapToDouble(Vec3::x).min().orElseThrow(),points.stream().mapToDouble(Vec3::x).max().orElseThrow(),
+                points.stream().mapToDouble(y).min().orElseThrow(),points.stream().mapToDouble(y).max().orElseThrow(),top));
+        }
         List<Patch> skin=new ArrayList<>(),wear=new ArrayList<>();
         for(int i=0;i<solids.size();i++){
             Solid s=solids.get(i);
@@ -57,8 +72,8 @@ public final class AdaptiveChestMesh {
                         visible=next;
                     }
                     for(var poly:visible){
-                        emit(skin,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,base,mode));
-                        if(jacket!=null)emit(wear,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,jacket,mode));
+                        emit(skin,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,base,mode,s.side==null?null:domains.get(s.side)));
+                        if(jacket!=null)emit(wear,poly,s,face,solids,grids,ChestUVMapper.mapping(torso,s.cube,face,s.side,positiveZ,jacket,mode,s.side==null?null:domains.get(s.side)));
                     }
                 }
             }

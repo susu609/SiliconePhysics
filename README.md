@@ -41,4 +41,4 @@ metrics. Planned collision features are not active.
 Standalone Java geometry, physics, mesh, configuration and camera tests
 have been reported in their respective implementation documents. A full
 Forge build and RunClient for the current head are not verified.
-Character profile persistence and management APIs are implemented; profile UI, body morph rendering, skin library, Chest V4 and self-collision remain in the active roadmap.
+Character profile persistence, body morph rendering integration and a local/default skin resolver are implemented experimentally. V4 growth and anchored UV are opt-in; outward yaw and self-collision are pending. Profile/skin UI and full Forge/runtime validation remain in the active roadmap.
