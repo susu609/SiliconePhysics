@@ -29,11 +29,14 @@ path remains available. Fixed, Adaptive, Expansion, Anchored and Segmented UV (d
 selected skin. Debug controls expose lattice, stretch edges, targets and
 solver metrics. Experimental arm/Outer self-collision is off by default.
 
+The F8 Jiggle tab controls a separate damped chest motion driver and has a stationary test pulse. It does not change V3 geometry or UV.
+
 ## Documentation
 
 - [Character Customization — active roadmap](docs/character-customization-plan.md)
 - [Adaptive Chest V3](docs/adaptive-chest-v3.md)
 - [Adaptive Chest V2 — historical plan](docs/adaptive-chest-plan.md)
+- [Chest jiggle](docs/chest-jiggle.md)
 - [Orbit camera](docs/config-orbit-camera.md)
 - [Architecture notes](docs/design.md)
 

@@ -22,6 +22,9 @@ public final class AdaptiveChestConfigTest {
         check(migratedUV.textureMode()==ChestUVMapper.Mode.SEGMENTED,"old adaptive UV migration");
         c.set(Option.UV_SOURCE_Y,8);check(c.get(Option.UV_SOURCE_HEIGHT)==1,"source height coupled");
         c.set(Option.UV_SOURCE_Y,1);c.set(Option.UV_SOURCE_HEIGHT,5);
+        check(c.jiggleTuning().equals(net.susu609.siliconephysics.softbody.simulation.ChestJiggle.DEFAULT),"jiggle defaults");
+        var jiggleCopy=new SoftBodyConfig(c);jiggleCopy.set(Option.JIGGLE_FREQUENCY,60);
+        check(c.sameTemplate(jiggleCopy),"jiggle controls keep lattice");
         var previous=new SoftBodyConfig(c);
         c.set(Option.SIZE_PX,1200);c.set(Option.INNER_TILT,700);c.set(Option.OUTER_TILT,450);
         c.set(Option.TEXTURE_MODE,2);c.set(Option.OUTER_GAP,0);

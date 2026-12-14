@@ -43,7 +43,7 @@ public final class SoftBodyConfigManager {
         if(!saved().sameTemplate(previous)||!sameVisual(before,selectedProfile))templateRevision++;
     }
     private static void validate(SoftBodyConfig next){
-        next.profile();next.adaptiveProfile();next.pixelProfile();next.textureMode();next.material();next.heavyChestMaterial();next.settings();
+        next.profile();next.adaptiveProfile();next.pixelProfile();next.textureMode();next.material();next.heavyChestMaterial();next.settings();next.jiggleTuning();
     }
     public static long templateRevision(){current();return templateRevision;}
     private static Map<String,Integer> scalars(SoftBodyConfig config){

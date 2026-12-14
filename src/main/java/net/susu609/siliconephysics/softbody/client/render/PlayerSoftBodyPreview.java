@@ -25,6 +25,7 @@ import net.susu609.siliconephysics.softbody.constraint.Constraint;
 import net.susu609.siliconephysics.softbody.collision.*;
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
+import net.susu609.siliconephysics.softbody.simulation.ChestJiggle;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionState;
 import net.susu609.siliconephysics.softbody.simulation.RegionalForceDistributor;
@@ -52,7 +53,7 @@ public final class PlayerSoftBodyPreview {
     private record ChestNode(int id,boolean left,double response,double regionalGain){
         ChestNode(int id,boolean left,double response){this(id,left,response,1);}
     }
-    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest,BodyMorphLayout morph,List<SurfaceRegion> collisionRegions){}
+    private record Prepared(SoftBodyTemplate template,List<Surface> surfaces,List<ChestNode> chestNodes,Map<AttachmentPoint,AttachmentBinding> attachments,Map<String,ModelGeometry.Cube> boxes,boolean heavyChest,BodyMorphLayout morph,List<SurfaceRegion> collisionRegions,double jiggleLimit){}
     private static UUID current;
     private static Object level;
     private static Prepared active;
@@ -60,6 +61,11 @@ public final class PlayerSoftBodyPreview {
     private static Vec3 lastWorld;
     private static final MotionSampler MOTION=new MotionSampler();
     private static final AnimationMotionSampler ANIMATION=new AnimationMotionSampler();
+    private static final ChestJiggle LEFT_JIGGLE=new ChestJiggle(),RIGHT_JIGGLE=new ChestJiggle();
+    private static long testJiggleAt;
+    public static void requestJiggleTest(){testJiggleAt=System.nanoTime();}
+    public static void cancelJiggleTest(){testJiggleAt=0;}
+    private static void resetJiggle(){LEFT_JIGGLE.reset();RIGHT_JIGGLE.reset();}
     private static boolean failed;
     private static long revision=-1;
     private static double solverMillis;
@@ -71,7 +77,7 @@ public final class PlayerSoftBodyPreview {
         if(event.phase==TickEvent.Phase.START){
             frame++;
             if(level!=Minecraft.getInstance().level){
-                MANAGER.clear();CACHE.clear();level=Minecraft.getInstance().level;current=null;active=null;lastWorld=null;lastFrame=-1;failed=false;metrics=null;
+                MANAGER.clear();CACHE.clear();level=Minecraft.getInstance().level;current=null;active=null;lastWorld=null;lastFrame=-1;failed=false;metrics=null;resetJiggle();cancelJiggleTest();
             }
         }
     }
@@ -230,9 +236,14 @@ public final class PlayerSoftBodyPreview {
             addCollisionRegion(collisionRegions,generated.grids().get(segment.cube().id()),
                 segment.side()==ChestSegment.Side.LEFT?SurfaceRegion.Group.LEFT_OUTER:SurfaceRegion.Group.RIGHT_OUTER);
         }
+        double jiggleLimit=Double.POSITIVE_INFINITY;
+        for(var box:chest)jiggleLimit=Math.min(jiggleLimit,box.cube().size().z()*.5);
+        if(adaptivePhysics!=null)for(var segment:adaptivePhysics.segments())
+            if(segment.role()==ChestSegment.Role.OUTER)jiggleLimit=Math.min(jiggleLimit,segment.cube().size().z()*.5);
+        if(!Double.isFinite(jiggleLimit))jiggleLimit=0;
         var original=generated.template();
         var template=new SoftBodyTemplate(original.nodes(),constraints,original.material(),original.settings());
-        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty(),morph,List.copyOf(collisionRegions));
+        return new Prepared(template,List.copyOf(surfaces),List.copyOf(chestNodes),Map.copyOf(attachments),Map.copyOf(boxes),adaptivePhysics!=null&&!adaptivePhysics.segments().isEmpty(),morph,List.copyOf(collisionRegions),jiggleLimit);
     }
     private static void addCollisionRegion(List<SurfaceRegion> out,LatticeGenerator.Grid grid,SurfaceRegion.Group group){
         if(grid!=null)out.add(SurfaceRegion.grid(grid.cubeId(),group,grid.start(),grid.nx(),grid.ny(),grid.nz()));
@@ -267,6 +278,15 @@ public final class PlayerSoftBodyPreview {
         return new AnimationMotionSampler.Use(player.getUseItem().getUseAnimation().name(),
             arm==HumanoidArm.LEFT,player.getTicksUsingItem());
     }
+    private static Vec3 jiggleDrive(Vec3 inertia,Vec3 gait,AnimationMotionState animation,boolean left,
+                                    boolean heavy,SoftBodyConfig config,double master){
+        Vec3 action=animation.forSide(left,config.get(Option.ARM_TRANSFER)/100.0,
+            config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
+            .mul(master*(heavy?.5:config.get(Option.ANIMATION)/100.0));
+        double weight=heavy?.5*config.get(Option.WEIGHT_RESPONSE)/100.0:config.get(Option.CHEST_MOTION)/100.0;
+        double bounce=heavy?config.get(Option.BOUNCE_INTENSITY)/100.0:1;
+        return MotionSampler.clamp(inertia.mul(weight).add(gait.mul(bounce)).add(action),40);
+    }
     public static boolean render(AbstractClientPlayer player,PlayerModel<?> model,float partialTick,PoseStack stack,
                                  VertexConsumer consumer,MultiBufferSource buffers,int light,int overlay,float r,float g,float b,float a){
         Minecraft mc=Minecraft.getInstance();
@@ -294,10 +314,11 @@ public final class PlayerSoftBodyPreview {
             long now=System.nanoTime();
             if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>config.settings().resetDistance()){
                 MANAGER.clear();current=player.getUUID();active=prepared;
-                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();ANIMATION.reset();lastTime=now;lastFrame=-1;
+                MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();ANIMATION.reset();resetJiggle();lastTime=now;lastFrame=-1;
             }
             if(frame!=lastFrame){
-                double dt=Math.min(.1,Math.max(0,(now-lastTime)*1e-9));
+                double elapsed=Math.max(0,(now-lastTime)*1e-9);
+                double dt=Math.min(.1,elapsed);
                 var motion=player.getDeltaMovement();
                 Vec3 velocity=new Vec3(motion.x*20,motion.y*20,motion.z*20);
                 double master=config.get(Option.MOTION)/100.0;
@@ -318,7 +339,23 @@ public final class PlayerSoftBodyPreview {
                         animationPose(prepared,transforms,config,yaw),useState(player),config.get(Option.ANIM_SMOOTHING)/1000.0);
                 }
                 double animationGain=master*config.get(Option.ANIMATION)/100.0;
+                var tuning=config.jiggleTuning();
+                boolean jiggle=config.on(Option.JIGGLE_ENABLED)&&!prepared.chestNodes().isEmpty()&&!mc.isPaused();
+                Vec3 leftOffset=Vec3.ZERO,rightOffset=Vec3.ZERO;
+                if(jiggle){
+                    if(elapsed>.25)resetJiggle();
+                    if(testJiggleAt!=0&&now-testJiggleAt>=0&&now-testJiggleAt<1_000_000_000L){
+                        LEFT_JIGGLE.kick(tuning,prepared.jiggleLimit());
+                        RIGHT_JIGGLE.kick(tuning,prepared.jiggleLimit());
+                    }
+                    leftOffset=LEFT_JIGGLE.advance(dt,jiggleDrive(inertia,gait,animation,true,prepared.heavyChest(),config,master),tuning,prepared.jiggleLimit());
+                    rightOffset=RIGHT_JIGGLE.advance(dt,jiggleDrive(inertia,gait,animation,false,prepared.heavyChest(),config,master),tuning,prepared.jiggleLimit());
+                }else resetJiggle();
+                cancelJiggleTest();
+                // Keep attachment rest targets unchanged. Only the compliant pose constraints see this offset.
+                Arrays.fill(simulation.body().poseOffsets,Vec3.ZERO);
                 for(ChestNode node:prepared.chestNodes()){
+                    simulation.body().poseOffsets[node.id()]=(node.left()?leftOffset:rightOffset).mul(node.response());
                     Vec3 action=animation.forSide(node.left(),config.get(Option.ARM_TRANSFER)/100.0,
                         config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
                         .mul(prepared.heavyChest()?master:animationGain*node.response());

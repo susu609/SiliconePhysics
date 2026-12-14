@@ -6,10 +6,11 @@ import net.susu609.siliconephysics.softbody.client.render.BreastModelBox;
 import net.susu609.siliconephysics.softbody.geometry.AdaptiveChestProfile;
 import net.susu609.siliconephysics.softbody.client.render.uv.ChestUVMapper;
 import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
+import net.susu609.siliconephysics.softbody.simulation.ChestJiggle;
 
 /** A detached configuration snapshot. All UI values are integers in explicit display units. */
 public final class SoftBodyConfig {
-    public enum Tab { CHARACTER, SKIN, MORPH, BODY, GENERAL, MATERIAL, GEOMETRY, MOTION, COLLISION, PERFORMANCE, DEBUG }
+    public enum Tab { CHARACTER, SKIN, MORPH, BODY, JIGGLE, GENERAL, MATERIAL, GEOMETRY, MOTION, COLLISION, PERFORMANCE, DEBUG }
     public enum Option {
         ENABLED(Tab.GENERAL,"Enable physics",1), PLAYER(Tab.GENERAL,"Player soft-body",1),
         CHEST(Tab.GENERAL,"BreastModelBox",1), SKIN(Tab.GENERAL,"Skin overlay",1),
@@ -51,6 +52,14 @@ public final class SoftBodyConfig {
         TOP(Tab.BODY,"Top offset","%",0,66,1,12),
         GAP(Tab.BODY,"Legacy center gap","%",0,20,1,6),
         FRONT(Tab.BODY,"Positive Z front",0),
+        JIGGLE_ENABLED(Tab.JIGGLE,"Chest jiggle",1),
+        JIGGLE_AMOUNT(Tab.JIGGLE,"Intensity","%",0,200,5,100),
+        JIGGLE_FREQUENCY(Tab.JIGGLE,"Frequency","Hz",10,60,1,25),
+        JIGGLE_DAMPING(Tab.JIGGLE,"Damping ratio","%",10,95,5,40),
+        JIGGLE_LIMIT(Tab.JIGGLE,"Max target travel","px",25,300,25,200),
+        JIGGLE_LATERAL(Tab.JIGGLE,"Sideways","%",0,200,5,40),
+        JIGGLE_VERTICAL(Tab.JIGGLE,"Vertical","%",0,200,5,100),
+        JIGGLE_DEPTH(Tab.JIGGLE,"Forward / back","%",0,200,5,70),
         MOTION(Tab.MOTION,"Motion intensity","%",0,200,5,100),
         WEIGHT_RESPONSE(Tab.MOTION,"Weight response","%",0,200,5,100),
         BOUNCE_INTENSITY(Tab.MOTION,"Bounce intensity","%",0,100,5,35),
@@ -94,6 +103,8 @@ public final class SoftBodyConfig {
             if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";case 3->"Anchored";case 4->"Segmented";default->throw new IllegalArgumentException("texture mode");};
             if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             if(this==CONTACT_MARGIN||this==INNER_GAP||this==OUTER_GAP||this==SIZE_PX||this==THRESHOLD_PX)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
+            if(this==JIGGLE_FREQUENCY)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
+            if(this==JIGGLE_LIMIT)return String.format(Locale.ROOT,"%.2f %s",n/100.0,unit);
             if(this==DAMPING)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
             return n+(unit.isEmpty()?"":" "+unit);
         }
@@ -153,6 +164,11 @@ public final class SoftBodyConfig {
     public void reset(Tab tab){
         // Reset coupled proportions atomically.
         for(var o:Option.values())if(o.tab==tab)values.put(o,o.initial);
+    }
+    public ChestJiggle.Tuning jiggleTuning(){
+        return new ChestJiggle.Tuning(get(Option.JIGGLE_AMOUNT)/100.0,get(Option.JIGGLE_FREQUENCY)/10.0,
+            get(Option.JIGGLE_DAMPING)/100.0,get(Option.JIGGLE_LIMIT)/100.0,
+            get(Option.JIGGLE_LATERAL)/100.0,get(Option.JIGGLE_VERTICAL)/100.0,get(Option.JIGGLE_DEPTH)/100.0);
     }
     public SoftBodyMaterial material(){
         return new SoftBodyMaterial(get(Option.DENSITY),get(Option.STRETCH)*1e-6,

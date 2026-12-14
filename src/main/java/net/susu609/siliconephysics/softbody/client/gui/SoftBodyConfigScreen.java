@@ -1,6 +1,7 @@
 package net.susu609.siliconephysics.softbody.client.gui;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.susu609.siliconephysics.softbody.client.render.PlayerSoftBodyPreview;
 import net.minecraft.client.CameraType;
 import net.minecraft.world.entity.Entity;
 import net.susu609.siliconephysics.softbody.client.camera.ConfigOrbitCamera;
@@ -188,14 +189,25 @@ public final class SoftBodyConfigScreen extends Screen {
         }
         var options=Arrays.stream(Option.values()).filter(o->o.tab==tab&&draft.visible(o)).toList();
         var planned=PLANNED.stream().filter(p->p.tab()==tab).toList();
-        rows=options.size()+planned.size();
+        int testRows=tab==Tab.JIGGLE?1:0;
+        rows=options.size()+planned.size()+testRows;
         pageSize=Math.max(1,(panelHeight-76)/ROW);
         int pages=Math.max(1,(rows+pageSize-1)/pageSize);
         page=Math.min(page,pages-1);
         int y=top+28;
         for(int i=page*pageSize;i<Math.min(rows,(page+1)*pageSize);i++){
-            if(i<options.size()){
-                Option o=options.get(i);
+            int optionIndex=i-testRows;
+            if(optionIndex<0){
+                Button test=Button.builder(Component.literal("Test jiggle"),btn->{
+                    try{
+                        SoftBodyConfigManager.preview(draftProfile,draft);previewDelay=0;
+                        PlayerSoftBodyPreview.requestJiggleTest();status="Test jiggle";
+                    }catch(RuntimeException ex){error(ex);}
+                }).bounds(settingsX,y,settingsWidth,20).build();
+                test.active=draft.on(Option.ENABLED)&&draft.on(Option.PLAYER)&&draft.on(Option.CHEST)&&draft.on(Option.JIGGLE_ENABLED);
+                addRenderableWidget(test);
+            }else if(optionIndex<options.size()){
+                Option o=options.get(optionIndex);
                 if(o==Option.TEXTURE_MODE){
                     Button b=Button.builder(message(o),btn->{draft.set(o,(draft.get(o)+1)%(o.max+1));btn.setMessage(message(o));changed();rebuild();})
                         .bounds(settingsX,y,settingsWidth,20).build();
@@ -204,14 +216,14 @@ public final class SoftBodyConfigScreen extends Screen {
                     Button b=Button.builder(message(o),btn->{
                         draft.set(o,draft.on(o)?0:1);
                         btn.setMessage(message(o));changed();
-                        if(o==Option.ADAPTIVE_CHEST){page=0;rebuild();}
+                        if(o==Option.ADAPTIVE_CHEST||o==Option.JIGGLE_ENABLED){page=0;rebuild();}
                     }).bounds(settingsX,y,settingsWidth,20).build();
                     addRenderableWidget(b);
                 }else{
                     Slider s=new Slider(settingsX,y,settingsWidth,o);sliders.put(o,s);addRenderableWidget(s);
                 }
             }else{
-                String name=planned.get(i-options.size()).name();
+                String name=planned.get(optionIndex-options.size()).name();
                 Button b=Button.builder(Component.literal(name+(name.contains("always on")?"":" [Planned]")),btn->{})
                     .bounds(settingsX,y,settingsWidth,20).build();
                 b.active=false;addRenderableWidget(b);
@@ -411,7 +423,7 @@ public final class SoftBodyConfigScreen extends Screen {
     }
     @Override public void onClose(){if(minecraft!=null)minecraft.setScreen(parent);}
     @Override public void removed(){
-        previewDelay=0;SoftBodyConfigManager.clearPreview();
+        previewDelay=0;SoftBodyConfigManager.clearPreview();PlayerSoftBodyPreview.cancelJiggleTest();
         releaseCamera();
         super.removed();
     }
