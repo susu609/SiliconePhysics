@@ -5,6 +5,7 @@ import net.minecraft.client.model.PlayerModel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.HumanoidArm;
 import org.joml.Matrix3f;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import java.util.Map;
 
@@ -14,11 +15,19 @@ public final class AttachmentRenderContext implements AutoCloseable {
     private final AttachmentRenderContext parent;
     private final LivingEntity entity;
     private PlayerModel<?> model;
+    private Matrix4f entryPose;
     private Map<AttachmentPoint,AttachmentTransform> transforms=Map.of();
     private AttachmentRenderContext(LivingEntity entity){
         this.entity=entity;parent=CURRENT.get();CURRENT.set(this);
     }
     public static AttachmentRenderContext open(LivingEntity entity){return new AttachmentRenderContext(entity);}
+    public static AttachmentRenderContext open(LivingEntity entity,PoseStack pose){
+        var scope=open(entity);scope.entryPose=new Matrix4f(pose.last().pose());return scope;
+    }
+    public static Matrix4f entryPose(LivingEntity entity){
+        var scope=CURRENT.get();
+        return scope==null||scope.entity!=entity||scope.entryPose==null?null:new Matrix4f(scope.entryPose);
+    }
     public static void publish(LivingEntity entity,PlayerModel<?> model,Map<AttachmentPoint,AttachmentTransform> transforms){
         var context=CURRENT.get();
         if(context!=null&&context.entity==entity){context.model=model;context.transforms=Map.copyOf(transforms);}

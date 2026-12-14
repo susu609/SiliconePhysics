@@ -241,3 +241,13 @@ hitbox, reach, attack or player rotation changes for cosmetic features.
 Do not mark planned features implemented merely because UI options exist.
 Growth curves, collision tuning, height presets and folder schema are
 proposed defaults pending implementation and visual verification.
+
+## Latest collision and aspect checkpoint
+
+- [x] V3 automatic aspect ratio; independent side pivots documented and explicit.
+- [x] Expanded solid-region collision groups and joint filters.
+- [x] Bounded intermediate-time contact sampling and static block AABB sweeps.
+- [x] Weighted static contacts and initial friction response; F8 controls.
+- [ ] Exact moving-surface CCD, render-time contact correction, debug contact display and runtime performance validation.
+
+See [Chest aspect](chest-aspect.md) and [Interpolated collision](interpolated-collision.md). Earlier phase descriptions are historical; the new collision policy supersedes the initial arm/Outer-only version. Standalone tests passed; Forge build is not verified.

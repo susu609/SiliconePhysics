@@ -20,7 +20,7 @@ abstract class LivingEntityRendererMixin {
     @WrapMethod(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
     private void siliconephysics$attachmentScope(LivingEntity entity,float yaw,float partialTick,
             PoseStack pose,MultiBufferSource buffers,int light,Operation<Void> original){
-        try(var scope=AttachmentRenderContext.open(entity)){
+        try(var scope=AttachmentRenderContext.open(entity,pose)){
             original.call(entity,yaw,partialTick,pose,buffers,light);
         }
     }

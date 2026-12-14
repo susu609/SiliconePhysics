@@ -23,6 +23,8 @@ import net.susu609.siliconephysics.softbody.client.SoftBodyManager;
 import net.susu609.siliconephysics.softbody.core.*;
 import net.susu609.siliconephysics.softbody.constraint.Constraint;
 import net.susu609.siliconephysics.softbody.collision.*;
+import net.susu609.siliconephysics.softbody.constraint.ContactConstraint;
+import net.susu609.siliconephysics.softbody.client.collision.BlockCollisionAdapter;
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 import net.susu609.siliconephysics.softbody.simulation.ChestJiggle;
@@ -59,6 +61,7 @@ public final class PlayerSoftBodyPreview {
     private static Prepared active;
     private static long frame,lastFrame=-1,lastTime;
     private static Vec3 lastWorld;
+    private static CollisionFrame lastCollisionFrame;
     private static final MotionSampler MOTION=new MotionSampler();
     private static final AnimationMotionSampler ANIMATION=new AnimationMotionSampler();
     private static final ChestJiggle LEFT_JIGGLE=new ChestJiggle(),RIGHT_JIGGLE=new ChestJiggle();
@@ -223,18 +226,27 @@ public final class PlayerSoftBodyPreview {
             }
         }
         List<SurfaceRegion> collisionRegions=new ArrayList<>();
-        for(String arm:List.of("leftArm","rightArm")){
-            var cube=boxes.get(arm);
-            if(cube!=null)addCollisionRegion(collisionRegions,generated.grids().get(cube.id()),arm.equals("leftArm")?SurfaceRegion.Group.LEFT_ARM:SurfaceRegion.Group.RIGHT_ARM);
+        for(var entry:boxes.entrySet()){
+            var group=switch(entry.getKey()){
+                case "head" -> SurfaceRegion.Group.HEAD;
+                case "body" -> SurfaceRegion.Group.TORSO;
+                case "leftArm" -> SurfaceRegion.Group.LEFT_ARM;
+                case "rightArm" -> SurfaceRegion.Group.RIGHT_ARM;
+                case "leftLeg" -> SurfaceRegion.Group.LEFT_LEG;
+                case "rightLeg" -> SurfaceRegion.Group.RIGHT_LEG;
+                default -> SurfaceRegion.Group.OTHER;
+            };
+            addCollisionRegion(collisionRegions,generated.grids().get(entry.getValue().id()),group);
         }
         for(var box:chest){
             boolean left=box.cube().point(.5,.5,.5).x()>torso.point(.5,.5,.5).x();
             addCollisionRegion(collisionRegions,generated.grids().get(box.cube().id()),left?SurfaceRegion.Group.LEFT_OUTER:SurfaceRegion.Group.RIGHT_OUTER);
         }
         if(adaptivePhysics!=null)for(var segment:adaptivePhysics.segments()){
-            if(segment.role()!=ChestSegment.Role.OUTER)continue;
+            boolean left=segment.side()==ChestSegment.Side.LEFT,inner=segment.role()==ChestSegment.Role.INNER;
             addCollisionRegion(collisionRegions,generated.grids().get(segment.cube().id()),
-                segment.side()==ChestSegment.Side.LEFT?SurfaceRegion.Group.LEFT_OUTER:SurfaceRegion.Group.RIGHT_OUTER);
+                left?(inner?SurfaceRegion.Group.LEFT_INNER:SurfaceRegion.Group.LEFT_OUTER):
+                    (inner?SurfaceRegion.Group.RIGHT_INNER:SurfaceRegion.Group.RIGHT_OUTER));
         }
         double jiggleLimit=Double.POSITIVE_INFINITY;
         for(var box:chest)jiggleLimit=Math.min(jiggleLimit,box.cube().size().z()*.5);
@@ -313,7 +325,7 @@ public final class PlayerSoftBodyPreview {
             var pos=player.getPosition(partialTick);Vec3 world=new Vec3(pos.x,pos.y,pos.z);
             long now=System.nanoTime();
             if(!player.getUUID().equals(current)||active!=prepared||lastWorld==null||world.sub(lastWorld).length()>config.settings().resetDistance()){
-                MANAGER.clear();current=player.getUUID();active=prepared;
+                MANAGER.clear();current=player.getUUID();active=prepared;lastCollisionFrame=null;
                 MANAGER.enable(current,prepared.template(),pose);lastWorld=world;MOTION.reset();ANIMATION.reset();resetJiggle();lastTime=now;lastFrame=-1;
             }
             if(frame!=lastFrame){
@@ -371,10 +383,37 @@ public final class PlayerSoftBodyPreview {
                 long start=System.nanoTime();
                 boolean covered=config.on(Option.HIDE_ARMOR)&&player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() instanceof net.minecraft.world.item.ArmorItem;
                 if(!mc.isPaused()){
-                    if(config.on(Option.SELF_COLLISION)&&!covered)
-                        MANAGER.advance(current,dt,pose,force,List.of(),s->SurfaceContactGenerator.detect(s.positions,
-                            prepared.collisionRegions(),config.get(Option.CONTACT_MARGIN)/1600.0,config.get(Option.CONTACT_LIMIT)));
-                    else MANAGER.advance(current,dt,pose,force,List.of());
+                    boolean self=config.on(Option.SELF_COLLISION),block=config.on(Option.WORLD_COLLISION);
+                    boolean swept=config.on(Option.SWEPT_COLLISION);
+                    double margin=config.get(Option.CONTACT_MARGIN)/1600.0,friction=config.get(Option.CONTACT_FRICTION)/100.0;
+                    var visibleRegions=prepared.collisionRegions().stream()
+                        .filter(region->!covered||!SurfaceRegion.chest(region.group())).toList();
+                    Matrix4f entry=block?AttachmentRenderContext.entryPose(player):null;
+                    CollisionFrame nowFrame=entry==null?null:BlockCollisionAdapter.frame(player,partialTick,stack,entry);
+                    CollisionFrame oldFrame=nowFrame==null?null:lastCollisionFrame==null?nowFrame:lastCollisionFrame;
+                    simulation.body().updateTargets(pose);
+                    var blockBoxes=nowFrame==null?List.<BlockSweep.Box>of():BlockCollisionAdapter.boxes(player,simulation.body().positions,simulation.body().targets,oldFrame,nowFrame);
+                    if(self||!blockBoxes.isEmpty()){
+                        // Use the previous render frame only during the first substep; later ones share the current frame.
+                        Vec3[] firstPrevious=simulation.body().positions.clone();
+                        int[] calls={0};
+                        int iterations=config.settings().iterations();
+                        MANAGER.advance(current,dt,pose,force,List.of(),state->{
+                            int call=calls[0]++;
+                            List<ContactConstraint> contacts=new ArrayList<>();
+                            if(self)for(var c:SurfaceContactGenerator.interpolated(state.previous,state.positions,visibleRegions,margin,
+                                    config.get(Option.CONTACT_LIMIT),swept&&call%iterations==0))contacts.add(c.withFriction(friction));
+                            if(!blockBoxes.isEmpty())contacts.addAll(WorldContactGenerator.detect(
+                                call<iterations?firstPrevious:state.previous,state.positions,visibleRegions,blockBoxes,
+                                call<iterations?oldFrame:nowFrame,nowFrame,margin,swept,friction,128));
+                            return contacts;
+                        });
+                        // Keep the older frame if the fixed-step clock did not advance yet.
+                        if(calls[0]>0)lastCollisionFrame=nowFrame;
+                    }else{
+                        MANAGER.advance(current,dt,pose,force,List.of());
+                        lastCollisionFrame=nowFrame;
+                    }
                 }
                 solverMillis=(System.nanoTime()-start)*1e-6;
                 if(config.on(Option.METRICS))metrics=DEBUG.metrics(MANAGER.state(current).orElseThrow().body());else metrics=null;

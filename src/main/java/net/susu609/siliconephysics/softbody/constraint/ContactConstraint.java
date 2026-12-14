@@ -9,18 +9,32 @@ public final class ContactConstraint implements Constraint {
     private final double[] weights;
     private final Vec3[] gradients;
     private final Vec3 normal;
-    private final double margin;
+    private final double margin,friction;
     public ContactConstraint(int[] a,double[] wa,int[] b,double[] wb,Vec3 normal,double margin){
-        if(normal==null||!normal.finite()||Math.abs(normal.length()-1)>1e-6||!Double.isFinite(margin)||margin<0)
+        this(a,wa,b,wb,normal,margin,0,false);
+    }
+    private ContactConstraint(int[] a,double[] wa,int[] b,double[] wb,Vec3 normal,double offset,double friction,boolean fixed){
+        if(normal==null||!normal.finite()||Math.abs(normal.length()-1)>1e-6||!Double.isFinite(offset)||!fixed&&offset<0||!Double.isFinite(friction)||friction<0||friction>1)
             throw new IllegalArgumentException("invalid contact");
-        validate(a,wa);validate(b,wb);
+        validate(a,wa);if(!fixed)validate(b,wb);
         ids=new int[a.length+b.length];weights=new double[ids.length];gradients=new Vec3[ids.length];
-        Set<Integer> used=new HashSet<>();this.normal=normal;this.margin=margin;
+        Set<Integer> used=new HashSet<>();this.normal=normal;this.margin=offset;this.friction=friction;
         for(int i=0;i<ids.length;i++){
             ids[i]=i<a.length?a[i]:b[i-a.length];weights[i]=i<a.length?wa[i]:-wb[i-a.length];
             if(!used.add(ids[i]))throw new IllegalArgumentException("overlapping contact indices");
             gradients[i]=normal.mul(weights[i]);
         }
+    }
+    public static ContactConstraint plane(int[] ids,double[] weights,Vec3 normal,double offset,double friction){
+        return new ContactConstraint(ids,weights,new int[0],new double[0],normal,offset,friction,true);
+    }
+    public ContactConstraint withFriction(double value){
+        // Preserve signed coefficients, including zero-weight entries, without reconstructing bindings.
+        return new ContactConstraint(this,value);
+    }
+    private ContactConstraint(ContactConstraint source,double friction){
+        if(!Double.isFinite(friction)||friction<0||friction>1)throw new IllegalArgumentException("friction");
+        ids=source.ids;weights=source.weights;gradients=source.gradients;normal=source.normal;margin=source.margin;this.friction=friction;
     }
     private static void validate(int[] ids,double[] w){
         if(ids.length==0||ids.length!=w.length)throw new IllegalArgumentException("invalid contact binding");
@@ -43,5 +57,15 @@ public final class ContactConstraint implements Constraint {
         if(denom<=1e-15)return;
         double impulse=(target-now)/denom;
         for(int i=0;i<ids.length;i++)s.velocities[ids[i]]=s.velocities[ids[i]].add(gradients[i].mul(s.inverseMass[ids[i]]*impulse));
+        if(friction>0){
+            Vec3 relative=Vec3.ZERO;
+            for(int i=0;i<ids.length;i++)relative=relative.add(s.velocities[ids[i]].mul(weights[i]));
+            Vec3 tangent=relative.sub(normal.mul(relative.dot(normal)));double speed=tangent.length();
+            double reduction=Math.min(speed,friction*(Math.abs(impulse)*denom+Math.max(0,-relative(predicted))));
+            if(speed>1e-10&&reduction>0){
+                Vec3 correction=tangent.mul(-reduction/(speed*denom));
+                for(int i=0;i<ids.length;i++)s.velocities[ids[i]]=s.velocities[ids[i]].add(correction.mul(weights[i]*s.inverseMass[ids[i]]));
+            }
+        }
     }
 }

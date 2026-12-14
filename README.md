@@ -27,15 +27,19 @@ Adaptive chest V3 uses model-pixel size per Outer, independent proportions,
 threshold-based Inner extension and heavy-body tuning. The legacy chest
 path remains available. Fixed, Adaptive, Expansion, Anchored and Segmented UV (default) use the
 selected skin. Debug controls expose lattice, stretch edges, targets and
-solver metrics. Experimental arm/Outer self-collision is off by default.
+solver metrics. Experimental full-body and block collision use weighted lattice contacts. New configs enable them; existing explicit self-collision settings are retained.
 
 The F8 Jiggle tab controls a separate damped chest motion driver and has a stationary test pulse. It does not change V3 geometry or UV.
+
+F8 Chest includes automatic aspect ratio, with independent left/right attachment pivots. F8 Collision includes block bounds, temporal sampling and friction.
 
 ## Documentation
 
 - [Character Customization — active roadmap](docs/character-customization-plan.md)
 - [Adaptive Chest V3](docs/adaptive-chest-v3.md)
 - [Adaptive Chest V2 — historical plan](docs/adaptive-chest-plan.md)
+- [Chest aspect and pivots](docs/chest-aspect.md)
+- [Interpolated collision](docs/interpolated-collision.md)
 - [Chest jiggle](docs/chest-jiggle.md)
 - [Orbit camera](docs/config-orbit-camera.md)
 - [Architecture notes](docs/design.md)

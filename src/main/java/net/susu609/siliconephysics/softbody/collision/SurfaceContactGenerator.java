@@ -28,14 +28,30 @@ public final class SurfaceContactGenerator {
         }
         return out;
     }
+    /** Bounded temporal sampling, not exact moving-triangle CCD. */
+    public static List<ContactConstraint> interpolated(Vec3[] previous,Vec3[] current,List<SurfaceRegion> regions,double margin,int limit,boolean swept){
+        List<ContactConstraint> out=new ArrayList<>(detect(current,regions,margin,limit));
+        if(swept){
+            double travel=0;for(int i=0;i<current.length;i++)travel=Math.max(travel,current[i].sub(previous[i]).length());
+            if(travel>Math.max(.015,margin*2)){
+                Vec3[] sample=new Vec3[current.length];
+                for(double t:new double[]{.25,.5,.75}){
+                    for(int i=0;i<sample.length;i++)sample[i]=previous[i].lerp(current[i],t);
+                    for(var hit:detect(sample,regions,margin,limit))if(hit.separation(current)<-EPS)out.add(hit);
+                }
+            }
+        }
+        out.sort(Comparator.comparingDouble(c->c.separation(current)));
+        return out.stream().limit(128).toList();
+    }
     private static Bounds bounds(Vec3[] p,SurfaceRegion r){
         double x0=Double.POSITIVE_INFINITY,y0=x0,z0=x0,x1=-x0,y1=x1,z1=x1;
         for(int i:r.nodes()){Vec3 q=p[i];x0=Math.min(x0,q.x());y0=Math.min(y0,q.y());z0=Math.min(z0,q.z());x1=Math.max(x1,q.x());y1=Math.max(y1,q.y());z1=Math.max(z1,q.z());}
         return new Bounds(new Vec3(x0,y0,z0),new Vec3(x1,y1,z1));
     }
     private static void samples(Vec3[] p,SurfaceRegion a,SurfaceRegion b,Bounds bounds,double m,List<Hit> hits){
-        for(int i:a.nodes())sample(p,new int[]{i},new double[]{1},p[i],b,bounds,m,hits);
-        for(var t:a.triangles())sample(p,t.ids(),CENTROID,p[t.a()].add(p[t.b()]).add(p[t.c()]).mul(1.0/3),b,bounds,m,hits);
+        for(int i:a.nodes())if(a.sampleAgainst(b,new int[]{i},new double[]{1}))sample(p,new int[]{i},new double[]{1},p[i],b,bounds,m,hits);
+        for(var t:a.triangles())if(a.sampleAgainst(b,t.ids(),CENTROID))sample(p,t.ids(),CENTROID,p[t.a()].add(p[t.b()]).add(p[t.c()]).mul(1.0/3),b,bounds,m,hits);
     }
     private static void sample(Vec3[] p,int[] ids,double[] w,Vec3 q,SurfaceRegion b,Bounds bounds,double m,List<Hit> hits){
         if(!q.finite()||!bounds.contains(q,m))return;

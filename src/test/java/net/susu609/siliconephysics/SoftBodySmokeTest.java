@@ -43,6 +43,8 @@ public final class SoftBodySmokeTest {
         SegmentedUVTest.run();
         ChestJiggleTest.run();
         ChestAspectTest.run();
+        CollisionBoundsTest.run();
+        WorldContactTest.run();
         SelfCollisionTest.run();
         CharacterUiTest.run();
         try{LocalSkinLibraryTest.run();}catch(java.io.IOException ex){throw new AssertionError("local skin regression",ex);}
