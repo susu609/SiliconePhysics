@@ -33,6 +33,7 @@ public final class SoftBodyConfig {
         ADAPTIVE_CHEST(Tab.BODY,"Adaptive chest",1),
         CHEST_SIZE(Tab.BODY,"V2 size","%",0,300,1,100),
         SIZE_PX(Tab.BODY,"Size","px",0,1400,25,400),
+        AUTO_ASPECT(Tab.BODY,"Auto aspect ratio",1),
         ASPECT_RATIO(Tab.BODY,"Height / width","%",50,150,5,100),
         DEPTH_RATIO(Tab.BODY,"Depth ratio","%",10,100,5,80),
         INNER_THRESHOLD(Tab.BODY,"V2 threshold","%",80,200,5,100),
@@ -155,7 +156,8 @@ public final class SoftBodyConfig {
         boolean adaptive=on(Option.ADAPTIVE_CHEST);
         return switch(o){
             case UV_SOURCE_Y,UV_SOURCE_HEIGHT -> adaptive&&get(Option.TEXTURE_MODE)==4;
-            case SIZE_PX,ASPECT_RATIO,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
+            case ASPECT_RATIO -> adaptive&&!on(Option.AUTO_ASPECT);
+            case SIZE_PX,AUTO_ASPECT,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
                 EDGE_OVERLAP,OUTER_GAP,INNER_GAP,TEXTURE_MODE,FIRMNESS,HEAVY_DAMPING,WEIGHT_RESPONSE,BOUNCE_INTENSITY -> adaptive;
             case WIDTH,HEIGHT,DEPTH,GAP,CHEST_STRETCH,CHEST_POSE,CHEST_DAMPING,CHEST_MOTION,WALK,ANIMATION,ANIM_MAX -> !adaptive;
             default -> true;
@@ -198,7 +200,7 @@ public final class SoftBodyConfig {
         return AdaptiveChestProfile.pixels(get(Option.SIZE_PX)/100.0,get(Option.THRESHOLD_PX)/100.0,
             get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
             get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0,get(Option.ASPECT_RATIO)/100.0,
-            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0);
+            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0).withAutoAspect(on(Option.AUTO_ASPECT));
     }
     public SoftBodyMaterial heavyChestMaterial(){
         return HeavyChestMotion.material(material(),get(Option.SIZE_PX)/100.0,

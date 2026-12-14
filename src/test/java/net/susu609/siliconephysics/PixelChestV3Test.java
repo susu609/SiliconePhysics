@@ -38,6 +38,19 @@ public final class PixelChestV3Test {
                         }
                         cases++;
                     }
+        for(boolean pos:new boolean[]{false,true})for(double size:new double[]{1,2,4,6,8,10,12,14}){
+            var shape=AdaptiveChestGeometry.fit(TORSO,pos,.4,.34,.55,.12,profile(size,1,.8,57.5,20,.25).withAutoAspect(true));
+            var d=ChestAspect.at(size);
+            for(var s:shape.segments()){
+                var c=s.cube();
+                if(s.role()==Role.OUTER){
+                    near(c.size().x()*16,d.width(),1e-9,"auto width");
+                    near(c.size().y()*16,d.height(),1e-9,"auto height");
+                }
+                check(s.side()==ChestSegment.Side.LEFT?c.pivot().x()>0:c.pivot().x()<0,"independent side pivot");
+                check(c.rotatePoint(c.pivot()).sub(c.pivot()).length()<1e-12,"fixed pivot");
+            }
+        }
         for(boolean pos:new boolean[]{false,true})for(double size:new double[]{4,8,8.5,12,14}){
             var p=profile(size,1,.8,57.5,20,.25);
             var r=AdaptiveChestPhysics.prepare(new ModelGeometry(List.of(TORSO)),TORSO,pos,.4,.34,.55,.12,p,

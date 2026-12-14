@@ -14,7 +14,7 @@ public final class AdaptiveChestConfigTest {
         var c=new SoftBodyConfig();
         check(c.on(Option.ADAPTIVE_CHEST),"fresh adaptive default");
         check(c.adaptiveProfile().equals(AdaptiveChestProfile.DEFAULT),"V2 compatibility defaults");
-        check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT),"V3 profile defaults");
+        check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT.withAutoAspect(true)),"V3 profile defaults");
         check(c.textureMode()==ChestUVMapper.Mode.SEGMENTED,"UV default");
         var old=SoftBodyConfig.fromSavedValues(Map.of("width",30,"height",40,"gap",10));
         check(!old.on(Option.ADAPTIVE_CHEST)&&old.get(Option.WIDTH)==30&&old.get(Option.HEIGHT)==40&&old.get(Option.GAP)==10,"legacy migration");
@@ -38,7 +38,7 @@ public final class AdaptiveChestConfigTest {
         c.set(Option.FRONT,1);var mirrored=ChestGeometryPanel.create(c);
         check(mirrored.front().size()==5&&mirrored.side().size()==3,"positive front projection");
         c.set(Option.SIZE_PX,0);check(ChestGeometryPanel.create(c).front().size()==1,"zero chest size");
-        c.reset(Tab.BODY);check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT),"reset adaptive profile");
+        c.reset(Tab.BODY);check(c.pixelProfile().equals(AdaptiveChestProfile.PIXEL_DEFAULT.withAutoAspect(true)),"reset adaptive profile");
         var migrated=SoftBodyConfig.fromSavedValues(Map.of("adaptive_chest",1,"chest_size",100));
         check(migrated.get(Option.SIZE_PX)==400,"V2 percentage migration");
         check(c.visible(Option.SIZE_PX)&&!c.visible(Option.WIDTH),"adaptive UI options");

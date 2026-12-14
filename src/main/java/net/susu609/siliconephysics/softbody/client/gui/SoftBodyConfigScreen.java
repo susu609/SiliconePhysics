@@ -216,7 +216,7 @@ public final class SoftBodyConfigScreen extends Screen {
                     Button b=Button.builder(message(o),btn->{
                         draft.set(o,draft.on(o)?0:1);
                         btn.setMessage(message(o));changed();
-                        if(o==Option.ADAPTIVE_CHEST||o==Option.JIGGLE_ENABLED){page=0;rebuild();}
+                        if(o==Option.ADAPTIVE_CHEST||o==Option.JIGGLE_ENABLED||o==Option.AUTO_ASPECT){page=0;rebuild();}
                     }).bounds(settingsX,y,settingsWidth,20).build();
                     addRenderableWidget(b);
                 }else{

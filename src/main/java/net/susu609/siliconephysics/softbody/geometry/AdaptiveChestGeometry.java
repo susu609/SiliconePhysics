@@ -30,9 +30,14 @@ public final class AdaptiveChestGeometry {
         double ow=p.pixelMode()?p.size()/16:Math.min(width*ts.x()*scale,(ts.x()-og)/2);
         double oh=p.pixelMode()?ow*p.aspect():height*ts.y()*scale;
         double od=p.pixelMode()?ow*p.depthRatio()*Math.min(1,p.size()/4):depth*ts.z()*scale;
+        if(p.pixelMode()&&p.autoAspect()){
+            var dimensions=ChestAspect.at(p.size());
+            ow=dimensions.width()/16;oh=dimensions.height()/16;
+            // Keep V3 depth driven by Size, independently of width and height.
+        }
         double inset=Math.min(ts.z()*.06,od*.12),sign=positiveZ?1:-1;
         double plane=positiveZ?torso.max().z():torso.min().z();
-        Vec3 base=new Vec3(mid,torso.min().y()+top*ts.y(),plane-sign*inset);
+        double anchorY=torso.min().y()+top*ts.y(),anchorZ=plane-sign*inset;
         double seed=Math.min(od*.10,ts.z()*.05);
         double extension=p.pixelMode()?Math.min(od*.75,Math.max(0,p.size()-p.threshold())/16*p.innerGrowth())
             :Math.min(od*.75,Math.max(0,p.size()-p.threshold())/100*depth*ts.z());
@@ -44,12 +49,14 @@ public final class AdaptiveChestGeometry {
         for(Side side:Side.values()){
             String id=torso.id()+":chest:"+side.name().toLowerCase(java.util.Locale.ROOT);
             double ox=center(mid,og,ow,side),ix=center(mid,ig,iw,side);
-            Cube outer=box(torso,id+":outer",atX(base,ox),ow,oh,od,p.outerTilt(),positiveZ);
+            // Independent side anchors; never use the center line as a shared pivot.
+            Vec3 outerPivot=new Vec3(ox,anchorY,anchorZ),innerPivot=new Vec3(ix,anchorY,anchorZ);
+            Cube outer=box(torso,id+":outer",outerPivot,ow,oh,od,p.outerTilt(),positiveZ);
             Cube inner=null;
             if(extension>0&&allowExtension){
                 Vec3 ui=ChestSeamResolver.direction(p.innerTilt(),positiveZ),uo=ChestSeamResolver.direction(p.outerTilt(),positiveZ);
                 // A small embedded seed makes the Outer origin continuous at the threshold.
-                Vec3 anchor=base.sub(ui.mul(seed)).add(uo.mul(ChestSeamResolver.penetration(seed,od,p.overlap())));
+                Vec3 anchor=innerPivot.sub(ui.mul(seed)).add(uo.mul(ChestSeamResolver.penetration(seed,od,p.overlap())));
                 Cube candidate=box(torso,id+":inner",atX(anchor,ix),iw,ih,length,p.innerTilt(),positiveZ);
                 Vec3 origin=ChestSeamResolver.outerOrigin(anchor,length,p.innerTilt(),p.outerTilt(),od,p.overlap(),positiveZ);
                 Cube shifted=box(torso,id+":outer",atX(origin,ox),ow,oh,od,p.outerTilt(),positiveZ);
