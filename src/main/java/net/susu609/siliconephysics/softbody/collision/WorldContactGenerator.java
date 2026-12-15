@@ -11,11 +11,16 @@ public final class WorldContactGenerator {
     private WorldContactGenerator(){}
     public static List<ContactConstraint> detect(Vec3[] previous,Vec3[] current,List<SurfaceRegion> regions,
             List<BlockSweep.Box> boxes,CollisionFrame from,CollisionFrame to,double margin,boolean swept,double friction,int limit){
+        return detect(previous,current,regions,boxes,from,to,margin,swept,friction,limit,CollisionBudget.FULL);
+    }
+    public static List<ContactConstraint> detect(Vec3[] previous,Vec3[] current,List<SurfaceRegion> regions,
+            List<BlockSweep.Box> boxes,CollisionFrame from,CollisionFrame to,double margin,boolean swept,double friction,int limit,CollisionBudget budget){
         if(boxes.isEmpty())return List.of();
         List<Candidate> hits=new ArrayList<>();
         for(var region:regions){
-            for(int id:region.nodes())sample(new int[]{id},new double[]{1},previous,current,boxes,from,to,margin,swept,friction,hits);
-            for(var triangle:region.triangles())sample(triangle.ids(),CENTER,previous,current,boxes,from,to,margin,swept,friction,hits);
+            int ns=CollisionBudget.stride(region.nodes().size(),budget.nodes()),fs=CollisionBudget.stride(region.triangles().size(),budget.faces());
+            for(int i=0;i<region.nodes().size();i+=ns)sample(new int[]{region.nodes().get(i)},new double[]{1},previous,current,boxes,from,to,margin,swept,friction,hits);
+            for(int i=0;i<region.triangles().size();i+=fs)sample(region.triangles().get(i).ids(),CENTER,previous,current,boxes,from,to,margin,swept,friction,hits);
         }
         hits.sort(Comparator.comparingDouble(Candidate::depth).reversed());
         return hits.stream().limit(limit).map(Candidate::contact).toList();
@@ -26,6 +31,9 @@ public final class WorldContactGenerator {
         Vec3 old=swept?from.world(point(ids,weights,previous)):p;
         BlockSweep.Hit best=null;
         for(var box:boxes){
+            if(Math.max(old.x(),p.x())<box.min().x()-margin||Math.min(old.x(),p.x())>box.max().x()+margin
+                ||Math.max(old.y(),p.y())<box.min().y()-margin||Math.min(old.y(),p.y())>box.max().y()+margin
+                ||Math.max(old.z(),p.z())<box.min().z()-margin||Math.min(old.z(),p.z())>box.max().z()+margin)continue;
             var hit=BlockSweep.hit(old,p,box,margin);
             if(hit!=null&&(best==null||hit.time()<best.time()||hit.time()==best.time()&&hit.depth()>best.depth()))best=hit;
         }

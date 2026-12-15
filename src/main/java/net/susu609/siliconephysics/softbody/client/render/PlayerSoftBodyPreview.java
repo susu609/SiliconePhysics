@@ -28,6 +28,7 @@ import net.susu609.siliconephysics.softbody.client.collision.BlockCollisionAdapt
 import net.susu609.siliconephysics.softbody.simulation.MotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.HeavyChestMotion;
 import net.susu609.siliconephysics.softbody.simulation.ChestJiggle;
+import net.susu609.siliconephysics.softbody.simulation.JiggleResponse;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionSampler;
 import net.susu609.siliconephysics.softbody.simulation.AnimationMotionState;
 import net.susu609.siliconephysics.softbody.simulation.RegionalForceDistributor;
@@ -201,7 +202,7 @@ public final class PlayerSoftBodyPreview {
             var garment=overlay.geometry().cubes().stream().filter(c->c.part().equals("jacket")).findFirst().orElse(null);
             var jacket=garment==null?null:SkinUVLayout.capture(SkinUVLayout.Layer.JACKET,overlay.faces().get(garment.id()));
             var mesh=AdaptiveChestMesh.build(torso,adaptivePhysics.segments(),generated.grids(),skin,jacket,
-                config.on(Option.FRONT),config.textureMode(),config.settings().meshSpacing(),config.profile().top(),config.get(Option.UV_SOURCE_Y),config.get(Option.UV_SOURCE_HEIGHT));
+                config.on(Option.FRONT),config.textureMode(),config.settings().meshSpacing(),config.profile().top(),config.get(Option.UV_SOURCE_Y),config.get(Option.UV_SOURCE_HEIGHT),config.on(Option.AUTO_OPTIMIZE));
             // Retain an uncut torso and jacket for armor hiding. Both paths share the same lattice.
             for(int i=0;i<surfaces.size();i++){
                 Surface s=surfaces.get(i);
@@ -366,8 +367,12 @@ public final class PlayerSoftBodyPreview {
                 cancelJiggleTest();
                 // Keep attachment rest targets unchanged. Only the compliant pose constraints see this offset.
                 Arrays.fill(simulation.body().poseOffsets,Vec3.ZERO);
+                Arrays.fill(simulation.body().poseFollow,0);
                 for(ChestNode node:prepared.chestNodes()){
-                    simulation.body().poseOffsets[node.id()]=(node.left()?leftOffset:rightOffset).mul(node.response());
+                    double weight=JiggleResponse.weight(node.response());
+                    Vec3 offset=(node.left()?leftOffset:rightOffset).mul(weight);
+                    simulation.body().poseOffsets[node.id()]=offset;
+                    simulation.body().poseFollow[node.id()]=config.get(Option.JIGGLE_FOLLOW)/100.0*weight*Math.min(1,offset.length()/.005);
                     Vec3 action=animation.forSide(node.left(),config.get(Option.ARM_TRANSFER)/100.0,
                         config.get(Option.TORSO_TRANSFER)/100.0,config.get(Option.USE_RELEASE)/100.0)
                         .mul(prepared.heavyChest()?master:animationGain*node.response());
@@ -398,15 +403,20 @@ public final class PlayerSoftBodyPreview {
                         Vec3[] firstPrevious=simulation.body().positions.clone();
                         int[] calls={0};
                         int iterations=config.settings().iterations();
+                        CollisionBudget budget=config.on(Option.AUTO_OPTIMIZE)
+                            ?CollisionBudget.adaptive(prepared.heavyChest()?config.get(Option.SIZE_PX)/100.0:0,prepared.template().nodes().size())
+                            :CollisionBudget.FULL;
+                        List<ContactConstraint> cachedContacts=new ArrayList<>();
                         MANAGER.advance(current,dt,pose,force,List.of(),state->{
                             int call=calls[0]++;
+                            if(!budget.refresh(call%iterations,iterations))return cachedContacts;
                             List<ContactConstraint> contacts=new ArrayList<>();
                             if(self)for(var c:SurfaceContactGenerator.interpolated(state.previous,state.positions,visibleRegions,margin,
-                                    config.get(Option.CONTACT_LIMIT),swept&&call%iterations==0))contacts.add(c.withFriction(friction));
+                                    config.get(Option.CONTACT_LIMIT),swept&&call%iterations==0,budget))contacts.add(c.withFriction(friction));
                             if(!blockBoxes.isEmpty())contacts.addAll(WorldContactGenerator.detect(
                                 call<iterations?firstPrevious:state.previous,state.positions,visibleRegions,blockBoxes,
-                                call<iterations?oldFrame:nowFrame,nowFrame,margin,swept,friction,128));
-                            return contacts;
+                                call<iterations?oldFrame:nowFrame,nowFrame,margin,swept,friction,budget.worldContacts(),budget));
+                            cachedContacts.clear();cachedContacts.addAll(contacts);return cachedContacts;
                         });
                         // Keep the older frame if the fixed-step clock did not advance yet.
                         if(calls[0]>0)lastCollisionFrame=nowFrame;

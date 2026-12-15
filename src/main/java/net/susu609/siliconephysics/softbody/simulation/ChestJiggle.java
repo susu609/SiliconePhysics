@@ -8,7 +8,7 @@ public final class ChestJiggle {
                          double lateral,double vertical,double depth) {
         public Tuning {
             range(amount,0,2);range(frequency,1,6);range(damping,.1,.95);
-            range(limitPixels,.25,3);range(lateral,0,2);range(vertical,0,2);range(depth,0,2);
+            range(limitPixels,.25,5);range(lateral,0,2);range(vertical,0,2);range(depth,0,2);
         }
         private static void range(double n,double lo,double hi){
             if(!Double.isFinite(n)||n<lo||n>hi)throw new IllegalArgumentException("jiggle tuning");
@@ -28,8 +28,8 @@ public final class ChestJiggle {
         double l=limit(t,geometricLimit);
         if(!Double.isFinite(dt)||dt<0||dt>.25||acceleration==null||!acceleration.finite()
             ||!Double.isFinite(l)||l<=0||t.amount()==0){reset();return displacement;}
-        Vec3 target=clamp(new Vec3(acceleration.x()*t.lateral(),acceleration.y()*t.vertical(),
-            acceleration.z()*t.depth()).mul(l*t.amount()/12),l);
+        Vec3 target=JiggleResponse.target(new Vec3(acceleration.x()*t.lateral(),acceleration.y()*t.vertical(),
+            acceleration.z()*t.depth()),l,t.amount());
         double omega=2*Math.PI*t.frequency(),decay=omega*t.damping(),wd=omega*Math.sqrt(1-t.damping()*t.damping());
         double e=Math.exp(-decay*dt),c=Math.cos(wd*dt),s=Math.sin(wd*dt);
         Vec3 x=displacement.sub(target),b=velocity.add(x.mul(decay)).mul(1/wd);

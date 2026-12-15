@@ -33,6 +33,8 @@ The F8 Jiggle tab controls a separate damped chest motion driver and has a stati
 
 F8 Chest includes automatic aspect ratio, with independent left/right attachment pivots. F8 Collision includes block bounds, temporal sampling and friction.
 
+The latest chest tuning prioritizes arm animation in direct contacts and adds an optional adaptive XL collision/mesh budget and Jiggle mesh follow strength.
+
 ## Documentation
 
 - [Character Customization — active roadmap](docs/character-customization-plan.md)

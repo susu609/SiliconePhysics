@@ -35,6 +35,11 @@ public final class AdaptiveChestMesh {
     public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
                                SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
                                ChestUVMapper.Mode mode,double spacing,double top,int sourceY,int sourceHeight){
+        return build(torso,segments,grids,base,jacket,positiveZ,mode,spacing,top,sourceY,sourceHeight,false);
+    }
+    public static Result build(Cube torso,List<ChestSegment> segments,Map<String,Grid> grids,
+                               SkinUVLayout base,SkinUVLayout jacket,boolean positiveZ,
+                               ChestUVMapper.Mode mode,double spacing,double top,int sourceY,int sourceHeight,boolean optimizeXL){
         if(!Double.isFinite(top)||top<0||top>1)throw new IllegalArgumentException("invalid UV anchor");
         if(!Double.isFinite(spacing)||spacing<=0||base.layer()!=SkinUVLayout.Layer.BASE
             ||(jacket!=null&&jacket.layer()!=SkinUVLayout.Layer.JACKET))
@@ -64,7 +69,8 @@ public final class AdaptiveChestMesh {
                 Vec3 normal=b.sub(a).cross(d.sub(a));
                 Vec3 outward=s.cube.point(.5,.5,.5).sub(a).mul(-1);
                 boolean flip=normal.dot(outward)<0;
-                double patchSpacing=mode==ChestUVMapper.Mode.SEGMENTED&&s.role!=null?Math.min(spacing,1.0/16):spacing;
+                boolean largeOuter=optimizeXL&&s.role==ChestSegment.Role.OUTER&&Math.max(s.cube.size().x(),s.cube.size().y())>8.0/16;
+                double patchSpacing=mode==ChestUVMapper.Mode.SEGMENTED&&s.role!=null&&!largeOuter?Math.min(spacing,1.0/16):spacing;
                 int nu=count(b.sub(a).length(),patchSpacing),nv=count(d.sub(a).length(),patchSpacing);
                 // Subdivide at the owner's lattice planes too, so each patch samples local interpolation.
                 Grid g=grids.get(s.cube.id());

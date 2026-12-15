@@ -21,7 +21,7 @@ public final class XPBDSolver {
             b.positions[i]=b.positions[i].add(b.velocities[i].mul(dt));
         }
         Vec3[] predicted=provider==null?null:b.velocities.clone();
-        List<ContactConstraint> solved=provider==null?List.of():new ArrayList<>();
+        Set<ContactConstraint> solved=provider==null?Set.of():new LinkedHashSet<>();
         var constraints=b.template.constraints();
         for(int iteration=0;iteration<b.template.settings().iterations();iteration++){
             for(int i=0;i<constraints.size();i++) b.lambdas[i]=constraints.get(i).solve(b,dt,b.lambdas[i]);
