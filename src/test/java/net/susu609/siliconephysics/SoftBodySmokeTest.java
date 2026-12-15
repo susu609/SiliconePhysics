@@ -43,6 +43,10 @@ public final class SoftBodySmokeTest {
         SegmentedUVTest.run();
         ChestJiggleTest.run();
         ChestAspectTest.run();
+        WedgeShapeTest.run();
+        WedgeVolumeTest.run();
+        WedgeLatticeTest.run();
+        WedgeIntegrationTest.run();
         CollisionBoundsTest.run();
         WorldContactTest.run();
         OptimizationPolicyTest.run();

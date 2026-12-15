@@ -33,6 +33,9 @@ public final class SoftBodyConfig {
         ADAPTIVE_CHEST(Tab.BODY,"Adaptive chest",1),
         CHEST_SIZE(Tab.BODY,"V2 size","%",0,300,1,100),
         SIZE_PX(Tab.BODY,"Size","px",0,1400,25,400),
+        WEDGE_CHEST(Tab.BODY,"Chest shape",1),
+        WEDGE_ROOT_WIDTH(Tab.BODY,"Root width","%",10,50,1,22),
+        WEDGE_ARM_CLEARANCE(Tab.BODY,"Arm clearance","%",0,60,5,25),
         AUTO_ASPECT(Tab.BODY,"Auto aspect ratio",1),
         ASPECT_RATIO(Tab.BODY,"Height / width","%",50,150,5,100),
         DEPTH_RATIO(Tab.BODY,"Depth ratio","%",10,100,5,80),
@@ -105,6 +108,7 @@ public final class SoftBodyConfig {
         public String key(){return name().toLowerCase(Locale.ROOT);}
         public String display(int n){
             if(this==FRONT)return n==1?"+Z":"-Z";
+            if(this==WEDGE_CHEST)return n==1?"Wedge":"Rect";
             if(toggle)return n==1?"ON":"OFF";
             if(this==TEXTURE_MODE)return switch(n){case 0->"Fixed";case 1->"Adaptive";case 2->"Expansion";case 3->"Anchored";case 4->"Segmented";default->throw new IllegalArgumentException("texture mode");};
             if(this==INNER_TILT||this==OUTER_TILT)return String.format(Locale.ROOT,"%.1f %s",n/10.0,unit);
@@ -162,8 +166,10 @@ public final class SoftBodyConfig {
         return switch(o){
             case UV_SOURCE_Y,UV_SOURCE_HEIGHT -> adaptive&&get(Option.TEXTURE_MODE)==4;
             case ASPECT_RATIO -> adaptive&&!on(Option.AUTO_ASPECT);
-            case SIZE_PX,AUTO_ASPECT,DEPTH_RATIO,THRESHOLD_PX,INNER_GROWTH,INNER_TILT,OUTER_TILT,
-                EDGE_OVERLAP,OUTER_GAP,INNER_GAP,TEXTURE_MODE,FIRMNESS,HEAVY_DAMPING,WEIGHT_RESPONSE,BOUNCE_INTENSITY -> adaptive;
+            case WEDGE_ROOT_WIDTH,WEDGE_ARM_CLEARANCE -> adaptive&&on(Option.WEDGE_CHEST);
+            case THRESHOLD_PX,INNER_GROWTH,INNER_TILT,EDGE_OVERLAP,INNER_GAP -> adaptive&&!on(Option.WEDGE_CHEST);
+            case SIZE_PX,WEDGE_CHEST,AUTO_ASPECT,DEPTH_RATIO,OUTER_TILT,
+                OUTER_GAP,TEXTURE_MODE,FIRMNESS,HEAVY_DAMPING,WEIGHT_RESPONSE,BOUNCE_INTENSITY -> adaptive;
             case WIDTH,HEIGHT,DEPTH,GAP,CHEST_STRETCH,CHEST_POSE,CHEST_DAMPING,CHEST_MOTION,WALK,ANIMATION,ANIM_MAX -> !adaptive;
             default -> true;
         };
@@ -205,7 +211,8 @@ public final class SoftBodyConfig {
         return AdaptiveChestProfile.pixels(get(Option.SIZE_PX)/100.0,get(Option.THRESHOLD_PX)/100.0,
             get(Option.INNER_TILT)/10.0,get(Option.OUTER_TILT)/10.0,get(Option.EDGE_OVERLAP)/100.0,
             get(Option.INNER_GAP)/100.0,get(Option.OUTER_GAP)/100.0,get(Option.ASPECT_RATIO)/100.0,
-            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0).withAutoAspect(on(Option.AUTO_ASPECT));
+            get(Option.DEPTH_RATIO)/100.0,get(Option.INNER_GROWTH)/100.0).withAutoAspect(on(Option.AUTO_ASPECT))
+            .withWedge(on(Option.WEDGE_CHEST)?new AdaptiveChestProfile.WedgeOptions(get(Option.WEDGE_ROOT_WIDTH)/100.0,get(Option.WEDGE_ARM_CLEARANCE)/100.0):null);
     }
     public SoftBodyMaterial heavyChestMaterial(){
         return HeavyChestMotion.material(material(),get(Option.SIZE_PX)/100.0,

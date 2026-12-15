@@ -10,7 +10,7 @@ public final class GeometryClassifier {
         for(var c:g.cubes()) {
             if(result.containsKey(c.id())) throw new IllegalArgumentException("duplicate cube ID");
             result.put(c.id(),c.volume()<1e-12?Kind.FLAT:
-                seen.add(List.of(c.part(),c.min(),c.max(),c.pivot(),c.rotationXDegrees()))?Kind.SOLID:Kind.DUPLICATE);
+                seen.add(List.of(c.part(),c.min(),c.max(),c.pivot(),c.rotationXDegrees(),Optional.ofNullable(c.wedge())))?Kind.SOLID:Kind.DUPLICATE);
         }
         return Map.copyOf(result);
     }

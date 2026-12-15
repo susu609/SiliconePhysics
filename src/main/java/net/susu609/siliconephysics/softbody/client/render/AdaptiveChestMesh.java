@@ -65,16 +65,23 @@ public final class AdaptiveChestMesh {
             Solid s=solids.get(i);
             ChestUVMapper.Segment segment=s.role==null?null:new ChestUVMapper.Segment(s.role,byId.getOrDefault(s.parentId,torso),sourceY,sourceHeight);
             for(Face face:Face.values()){
+                // The root is an internal interface, not a separate rendered face.
+                if(s.cube.wedge()!=null&&face.axis==2&&face.side==s.cube.wedge().rear())continue;
                 Vec3 a=facePoint(s.cube,face,0,0),b=facePoint(s.cube,face,1,0),d=facePoint(s.cube,face,0,1);
                 Vec3 normal=b.sub(a).cross(d.sub(a));
-                Vec3 outward=s.cube.point(.5,.5,.5).sub(a).mul(-1);
-                boolean flip=normal.dot(outward)<0;
+                boolean flip=normal.dot(a.sub(s.cube.point(.5,.5,.5)))<0;
+                Vec3 outward=normal.mul(flip?-1:1);
                 boolean largeOuter=optimizeXL&&s.role==ChestSegment.Role.OUTER&&Math.max(s.cube.size().x(),s.cube.size().y())>8.0/16;
                 double patchSpacing=mode==ChestUVMapper.Mode.SEGMENTED&&s.role!=null&&!largeOuter?Math.min(spacing,1.0/16):spacing;
                 int nu=count(b.sub(a).length(),patchSpacing),nv=count(d.sub(a).length(),patchSpacing);
                 // Subdivide at the owner's lattice planes too, so each patch samples local interpolation.
                 Grid g=grids.get(s.cube.id());
                 double[] us=cuts(nu,axisCount(g,face.uAxis)-1),vs=cuts(nv,axisCount(g,face.vAxis)-1);
+                if(s.cube.wedge()!=null){
+                    Grid parent=grids.get(torso.id());
+                    us=rootCuts(us,s.cube,torso,parent,face.uAxis);
+                    vs=rootCuts(vs,s.cube,torso,parent,face.vAxis);
+                }
                 for(int u=0;u<us.length-1;u++)for(int v=0;v<vs.length-1;v++){
                     Vec3 p=facePoint(s.cube,face,us[u],vs[v]),q=facePoint(s.cube,face,us[u+1],vs[v]);
                     Vec3 r=facePoint(s.cube,face,us[u+1],vs[v+1]),t=facePoint(s.cube,face,us[u],vs[v+1]);
@@ -103,6 +110,21 @@ public final class AdaptiveChestMesh {
         TreeSet<Double> s=new TreeSet<>();for(int i=0;i<=n;i++)s.add(i/(double)n);
         for(int i=0;i<=lattice;i++)s.add(i/(double)lattice);return s.stream().mapToDouble(Double::doubleValue).toArray();
     }
+    // Split the root edges at parent lattice planes too. Both sides then use
+    // the same piecewise-linear torso edge even when tessellation differs.
+    private static double[] rootCuts(double[] cuts,Cube child,Cube parent,Grid grid,int axis){
+        if(axis==2)return cuts;
+        double rear=child.wedge().rear();
+        double lo=Face.axis(child.point(0,0,rear),axis),hi=Face.axis(child.point(1,1,rear),axis);
+        if(hi-lo<EPS)return cuts;
+        TreeSet<Double> values=new TreeSet<>();for(double t:cuts)values.add(t);
+        int n=axisCount(grid,axis)-1;
+        double p0=Face.axis(parent.min(),axis),length=Face.axis(parent.size(),axis);
+        for(int i=1;i<n;i++){
+            double t=(p0+length*i/n-lo)/(hi-lo);if(t>EPS&&t<1-EPS)values.add(t);
+        }
+        return values.stream().mapToDouble(Double::doubleValue).toArray();
+    }
     private static Vec3 facePoint(Cube c,Face f,double u,double v){
         double[] a=new double[3];a[f.axis]=f.side;a[f.uAxis]=u;a[f.vAxis]=v;return c.point(a[0],a[1],a[2]);
     }
@@ -111,14 +133,16 @@ public final class AdaptiveChestMesh {
         List<Vec3> remaining=polygon;
         List<List<Vec3>> out=new ArrayList<>();
         for(Face plane:Face.values()){
-            ToDoubleFunction<Vec3> distance=p->{
-                double d=Face.axis(blocker.inversePoint(p),plane.axis);
-                return plane.side==0?d:1-d;
-            };
+            // Wedge inverse coordinates are not affine across depth. Clip
+            // against the actual planar face instead of interpolating them.
+            Vec3 origin=facePoint(blocker,plane,0,0);
+            Vec3 n=facePoint(blocker,plane,1,0).sub(origin).cross(facePoint(blocker,plane,0,1).sub(origin));
+            double length=n.length();if(length<AREA_EPS)return List.of(polygon);
+            Vec3 inward=n.mul((n.dot(blocker.point(.5,.5,.5).sub(origin))>0?1:-1)/length);
+            ToDoubleFunction<Vec3> distance=p->p.sub(origin).dot(inward);
             if(remaining.stream().allMatch(p->Math.abs(distance.applyAsDouble(p))<=EPS)){
                 // Coplanar exterior faces: keep one owner. Opposing normals represent an internal interface.
-                Vec3 center=blocker.point(.5,.5,.5),on=facePoint(blocker,plane,.5,.5);
-                if(on.sub(center).dot(outward)>0&&preferOwner){out.add(remaining);return out;}
+                if(inward.dot(outward)<0&&preferOwner){out.add(remaining);return out;}
                 continue;
             }
             List<Vec3> outside=clip(remaining,p->-distance.applyAsDouble(p));
@@ -151,7 +175,7 @@ public final class AdaptiveChestMesh {
     private static void emit(List<Patch> out,List<Vec3> poly,Solid owner,Face face,List<Solid> solids,
                              Map<String,Grid> grids,ChestUVMapper.Mapping map){
         List<List<Vec3>> pieces=List.of(poly);
-        if(owner.side!=null&&map.mode()!=ChestUVMapper.Mode.SEGMENTED){
+        if(owner.side!=null&&owner.cube.wedge()==null&&map.mode()!=ChestUVMapper.Mode.SEGMENTED){
             for(double bound:new double[]{map.uMin(),map.uMax()})pieces=split(pieces,p->map.raw(p).u()-bound);
             for(double bound:new double[]{map.vMin(),map.vMax()})pieces=split(pieces,p->map.raw(p).v()-bound);
         }

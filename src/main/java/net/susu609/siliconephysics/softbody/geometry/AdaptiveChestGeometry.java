@@ -35,6 +35,22 @@ public final class AdaptiveChestGeometry {
             ow=dimensions.width()/16;oh=dimensions.height()/16;
             // Keep V3 depth driven by Size, independently of width and height.
         }
+        if(p.wedge()!=null){
+            double anchorY=torso.min().y()+top*ts.y(),plane=positiveZ?torso.max().z():torso.min().z();
+            var d=WedgeDimensions.fit(ts.x()/2,torso.max().y()-anchorY,og,ow,oh,od,p.wedge().rootWidth(),p.wedge().armClearance(),p.outerTilt());
+            List<ChestSegment> wedges=new ArrayList<>(2);
+            for(Side side:Side.values()){
+                boolean left=side==Side.LEFT;
+                double x=left?mid+d.medial():mid-d.medial()-d.width();
+                Vec3 min=new Vec3(x,anchorY,positiveZ?plane:plane-d.depth());
+                Vec3 max=min.add(new Vec3(d.width(),d.height(),d.depth()));
+                Vec3 pivot=new Vec3(mid+(left?1:-1)*(d.medial()+d.rootWidth()/2),anchorY,plane);
+                var shape=new WedgeShape(d.rootWidth()/d.width(),d.rootHeight()/d.height(),d.drop(),left,positiveZ);
+                String id=torso.id()+":chest:"+side.name().toLowerCase(java.util.Locale.ROOT)+":outer";
+                wedges.add(new ChestSegment(side,Role.OUTER,new Cube(id,torso.part(),min,max,pivot,0,shape),torso.id()));
+            }
+            return new Result(wedges,false);
+        }
         double inset=Math.min(ts.z()*.06,od*.12),sign=positiveZ?1:-1;
         double plane=positiveZ?torso.max().z():torso.min().z();
         double anchorY=torso.min().y()+top*ts.y(),anchorZ=plane-sign*inset;

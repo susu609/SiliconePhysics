@@ -35,11 +35,14 @@ F8 Chest includes automatic aspect ratio, with independent left/right attachment
 
 The latest chest tuning prioritizes arm animation in direct contacts and adds an optional adaptive XL collision/mesh budget and Jiggle mesh follow strength.
 
+Wedge chest is the default V3 shape, with an acute truncated root, independent left/right anchors and a single tapered lattice per side. Rect retains the previous Inner/Outer shape.
+
 ## Documentation
 
 - [Character Customization — active roadmap](docs/character-customization-plan.md)
 - [Adaptive Chest V3](docs/adaptive-chest-v3.md)
 - [Adaptive Chest V2 — historical plan](docs/adaptive-chest-plan.md)
+- [Wedge chest](docs/wedge-chest.md)
 - [Chest aspect and pivots](docs/chest-aspect.md)
 - [Interpolated collision](docs/interpolated-collision.md)
 - [Chest jiggle](docs/chest-jiggle.md)

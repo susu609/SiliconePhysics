@@ -20,6 +20,7 @@ public final class ChestSeamResolver {
     }
     /** Clip B's YZ cross-section in A's normalized local frame; X is unchanged by either rotation. */
     public static double intersectionVolume(Cube a,Cube b){
+        requireRect(a,b);
         if(a.volume()<=0||b.volume()<=0)return 0;
         double width=Math.min(a.max().x(),b.max().x())-Math.max(a.min().x(),b.min().x());
         if(width<=0)return 0;
@@ -51,6 +52,7 @@ public final class ChestSeamResolver {
     }
     /** Triple intersection; all rotations are about X. Used for shared mass accounting. */
     public static double intersectionVolume(Cube a,Cube b,Cube c){
+        requireRect(a,b,c);
         if(a.volume()<=0||b.volume()<=0||c.volume()<=0)return 0;
         double width=Math.min(a.max().x(),Math.min(b.max().x(),c.max().x()))
             -Math.max(a.min().x(),Math.max(b.min().x(),c.min().x()));
@@ -67,6 +69,9 @@ public final class ChestSeamResolver {
         }
         return Math.min(Math.min(a.volume(),Math.min(b.volume(),c.volume())),
             Math.abs(area)*.5*width*a.size().y()*a.size().z());
+    }
+    private static void requireRect(Cube... cubes){
+        for(Cube c:cubes)if(c.wedge()!=null)throw new IllegalArgumentException("wedge uses boundary attachment, not overlap seams");
     }
     private static List<Vec3> clipDistance(List<Vec3> p,java.util.function.ToDoubleFunction<Vec3> distance){
         if(p.isEmpty())return p;

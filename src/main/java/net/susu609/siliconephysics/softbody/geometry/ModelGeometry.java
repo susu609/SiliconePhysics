@@ -12,7 +12,10 @@ public record ModelGeometry(List<Cube> cubes) {
      * The pivot is in the same part-local frame. Positive X rotation follows
      * the right-hand rule: +Y rotates toward +Z. Dimensions stay unrotated.
      */
-    public record Cube(String id,String part,Vec3 min,Vec3 max,Vec3 pivot,double rotationXDegrees) {
+    public record Cube(String id,String part,Vec3 min,Vec3 max,Vec3 pivot,double rotationXDegrees,WedgeShape wedge) {
+        public Cube(String id,String part,Vec3 min,Vec3 max,Vec3 pivot,double rotationXDegrees){
+            this(id,part,min,max,pivot,rotationXDegrees,null);
+        }
         public Cube(String id,String part,Vec3 min,Vec3 max){
             this(id,part,min,max,Vec3.ZERO,0);
         }
@@ -25,15 +28,17 @@ public record ModelGeometry(List<Cube> cubes) {
             if(!size.finite()||!Double.isFinite(size.x()*size.y()*size.z()))
                 throw new IllegalArgumentException("invalid cube dimensions");
             rotationXDegrees=Math.IEEEremainder(rotationXDegrees,360);
+            if(wedge!=null&&(rotationXDegrees!=0||size.x()<=0||size.y()<=0||size.z()<=0))
+                throw new IllegalArgumentException("wedge needs positive dimensions and unrotated frame");
             if(rotationXDegrees==0){
                 rotationXDegrees=0;
-                pivot=Vec3.ZERO;
+                if(wedge==null)pivot=Vec3.ZERO;
             }else if(rotationXDegrees==-180){
                 rotationXDegrees=180;
             }
         }
         public Vec3 size(){return max.sub(min);}
-        public double volume(){Vec3 s=size();return s.x()*s.y()*s.z();}
+        public double volume(){Vec3 s=size();return s.x()*s.y()*s.z()*(wedge==null?1:wedge.volumeFactor());}
 
         /** Unrotated part-local point to rotated part-local point. */
         public Vec3 rotatePoint(Vec3 point){return rotate(point,rotationXDegrees);}
@@ -47,10 +52,12 @@ public record ModelGeometry(List<Cube> cubes) {
         }
         public Vec3 point(double u,double v,double w) {
             Vec3 s=size();
+            if(wedge!=null)return wedge.point(min,s,u,v,w);
             return rotatePoint(min.add(new Vec3(s.x()*u,s.y()*v,s.z()*w)));
         }
         /** Normalized coordinates, not clamped. A flat axis maps to zero. */
         public Vec3 inversePoint(Vec3 position){
+            if(wedge!=null)return wedge.inverse(min,size(),position);
             Vec3 q=unrotatePoint(position).sub(min),s=size();
             return new Vec3(ratio(q.x(),s.x()),ratio(q.y(),s.y()),ratio(q.z(),s.z()));
         }
@@ -59,8 +66,12 @@ public record ModelGeometry(List<Cube> cubes) {
         /** Inclusive containment in unrotated bounds, with block-unit tolerance. */
         public boolean contains(Vec3 position){
             if(position==null||!position.finite())return false;
-            Vec3 q=unrotatePoint(position);
             double e=1e-9;
+            if(wedge!=null){
+                Vec3 q=inversePoint(position);
+                return q.x()>=-e&&q.x()<=1+e&&q.y()>=-e&&q.y()<=1+e&&q.z()>=-e&&q.z()<=1+e;
+            }
+            Vec3 q=unrotatePoint(position);
             return q.x()>=min.x()-e&&q.x()<=max.x()+e
                 &&q.y()>=min.y()-e&&q.y()<=max.y()+e
                 &&q.z()>=min.z()-e&&q.z()<=max.z()+e;

@@ -251,3 +251,12 @@ proposed defaults pending implementation and visual verification.
 - [ ] Exact moving-surface CCD, render-time contact correction, debug contact display and runtime performance validation.
 
 See [Chest aspect](chest-aspect.md) and [Interpolated collision](interpolated-collision.md). Earlier phase descriptions are historical; the new collision policy supersedes the initial arm/Outer-only version. Standalone tests passed; Forge build is not verified.
+
+## Wedge checkpoint
+
+- [x] Add Wedge/Rect shape selection, tapered root width and arm clearance.
+- [x] Single actual tapered lattice per side, root-face attachment and planar mesh clipping.
+- [x] Reuse bounded Segmented UV, Jiggle and existing model/block contact paths.
+- [ ] Run integrated Wedge regression, Forge build, visual seam and arm clearance checks.
+
+See [Wedge chest](wedge-chest.md). Wedge supersedes the Inner/Outer geometry only when selected. Geometry arithmetic, tetrahedron volume and isolated production lattice/XPBD tests passed; paired-root/mesh and runtime integration remain unverified.

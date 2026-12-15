@@ -64,7 +64,12 @@ public final class AdaptiveChestPhysics {
         Map<String,Cube> byId=new HashMap<>();byId.put(torso.id(),torso);
         List<Cube> union=new ArrayList<>();union.add(torso);
         for(var s:segments){byId.put(s.cube().id(),s.cube());union.add(s.cube());}
-        Map<String,Double> volume=sharedVolumes(union);
+        // Wedge roots touch the torso surface without positive volume overlap;
+        // the two mirrored wedges occupy disjoint half-spaces.
+        boolean wedge=segments.stream().anyMatch(s->s.cube().wedge()!=null);
+        Map<String,Double> volume=new LinkedHashMap<>();
+        if(wedge)for(Cube c:union)volume.put(c.id(),c.volume());
+        else volume.putAll(sharedVolumes(union));
         List<SoftBodyTemplate.Node> nodes=new ArrayList<>(template.nodes());
         for(Cube c:union){
             var g=grids.get(c.id());double factor=volume.get(c.id())/c.volume();
@@ -75,6 +80,17 @@ public final class AdaptiveChestPhysics {
         for(var s:segments){
             Cube child=s.cube(),parent=Objects.requireNonNull(byId.get(s.parentId()));
             var cg=grids.get(child.id());var pg=grids.get(parent.id());
+            if(child.wedge()!=null){
+                int rear=positiveZ?0:cg.nz()-1;
+                for(int y=0;y<cg.ny();y++)for(int x=0;x<cg.nx();x++){
+                    double u=x/(double)(cg.nx()-1),v=y/(double)(cg.ny()-1),w=child.wedge().rear();
+                    Vec3 q=child.point(u,v,w);
+                    if(!parent.contains(q))throw new IllegalArgumentException("wedge root outside torso");
+                    MeshBinding cb=MeshBinding.at(cg,u,v,w),pb=bind(parent,pg,q);
+                    seams.add(new Seam(child.id(),parent.id(),q,cb,pb));
+                    for(Vec3 axis:AXES)constraints.add(new SurfaceAttachmentConstraint(cg.index(x,y,rear),pb.indices(),pb.weights(),axis,0));
+                }
+            }else{
             var vertices=ChestSeamResolver.intersectionVertices(child,parent);
             if(vertices.isEmpty())throw new IllegalArgumentException("missing seam overlap");
             Vec3 center=Vec3.ZERO;for(Vec3 p:vertices)center=center.add(p);center=center.mul(1.0/vertices.size());
@@ -87,6 +103,7 @@ public final class AdaptiveChestPhysics {
                 MeshBinding cb=bind(child,cg,q),pb=bind(parent,pg,q);
                 seams.add(new Seam(child.id(),parent.id(),q,cb,pb));
                 for(Vec3 axis:AXES)constraints.add(new SurfaceAttachmentConstraint(cb.indices(),cb.weights(),pb.indices(),pb.weights(),axis,compliance));
+            }
             }
             for(int z=0;z<cg.nz();z++)for(int y=0;y<cg.ny();y++)for(int x=0;x<cg.nx();x++){
                 double t=z/(double)(cg.nz()-1);if(!positiveZ)t=1-t;
